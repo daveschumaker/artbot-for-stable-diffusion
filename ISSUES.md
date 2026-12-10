@@ -6,8 +6,8 @@ Open items only. Finished work is in the git history.
 
 ## Suggested order
 
-1. Land the upgrade branch first. F1 (batching) is on hold until then.
-2. Remove styled-components (U10), then match the v2 interface (F2).
+Continue the v2 interface work (F2). The framework upgrade has landed, so
+real batching (F1) can also proceed.
 
 ## Before release
 
@@ -66,9 +66,6 @@ Open items only. Finished work is in the git history.
 
 ## Upgrades
 
-- [ ] **U10. Remove styled-components** from the 15 files that still use it,
-      in favour of Tailwind, then drop `compiler.styledComponents` from
-      `next.config.js`. Its maintainers have put it in maintenance mode.
 - [ ] **U12. TypeScript 7.** This is on TypeScript 6.0.3. TypeScript 7 is
       the native compiler, which typescript-eslint (8.72 supports up to 6.0)
       and `ts-jest` (up to 6.x) don't support yet.
@@ -79,7 +76,7 @@ Open items only. Finished work is in the git history.
 
 ## Features
 
-- [ ] **F1. Real batching.** On hold until the upgrade branch lands.
+- [ ] **F1. Real batching.**
   - Today v1 sends `n: 1` (`app/_data-models/ImageParamsForApi.ts:168`), and
     `app/_utils/pendingUtils.ts` makes one pending row per image (up to
     `MAX_IMAGES_PER_JOB`, 200). The Horde accepts up to 20 images per request.

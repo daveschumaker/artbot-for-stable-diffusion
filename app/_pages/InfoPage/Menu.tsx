@@ -1,15 +1,11 @@
 import { useRouter } from 'next/navigation'
-import styled from 'styled-components'
 import useComponentState from 'app/_hooks/useComponentState'
 import MenuButton from 'app/_components/MenuButton'
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react'
-import DropDownMenu from 'app/_components/DropDownMenu/dropDownMenu'
+import DropDownMenu, {
+  DropDownMenuSeparator
+} from 'app/_components/DropDownMenu/dropDownMenu'
 import DropDownMenuItem from 'app/_components/DropDownMenuItem'
-
-const MenuSeparator = styled.div`
-  width: 100%;
-  border-bottom: 1px solid ${(props) => props.theme.navLinkActive};
-`
 
 const InfoPageMenuButton = ({ title = '' }) => {
   const router = useRouter()
@@ -72,7 +68,7 @@ const InfoPageMenuButton = ({ title = '' }) => {
           >
             Model updates
           </DropDownMenuItem>
-          <MenuSeparator />
+          <DropDownMenuSeparator />
           <DropDownMenuItem
             onClick={() => {
               router.push(`/info/workers`)

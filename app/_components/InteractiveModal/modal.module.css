@@ -4,3 +4,90 @@
   position: absolute;
   top: 4px;
 }
+
+/* Slides up from the bottom on phones; centered and fixed-size from 640px.
+   --modal-height and --modal-max-width are set by the component. */
+.Modal {
+  background-color: var(--body-color);
+  border-radius: 8px;
+  border-top: 2px solid var(--border-color);
+  bottom: 0;
+  height: 100%;
+  left: 0;
+  opacity: 1;
+  padding: 24px 16px 16px 16px;
+  position: fixed;
+  right: 0;
+  top: 48px;
+  transform: translateY(110%);
+  transition: all 250ms ease-in-out;
+  z-index: 30;
+}
+
+.Open {
+  transform: translateX(0%);
+}
+
+@media (min-width: 640px) {
+  .Modal {
+    border: 2px solid var(--border-color);
+    height: var(--modal-height, 512px);
+    left: 50%;
+    max-width: var(--modal-max-width, 864px);
+    top: 50%;
+    transform: translate(-50%, -50%);
+    transition: all 50ms ease;
+    width: calc(100% - 48px) !important;
+  }
+}
+
+@media (min-width: 1280px) {
+  .Modal {
+    max-width: var(--modal-max-width, 1088px);
+  }
+}
+
+.Content {
+  bottom: 0;
+  left: 0;
+  margin: 0 8px;
+  overflow-y: auto;
+  position: fixed;
+  right: 0;
+  scrollbar-width: none;
+  top: 40px;
+}
+
+.Content::-webkit-scrollbar {
+  display: none;
+}
+
+.SwipeCapture {
+  height: 150px;
+  left: 0;
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+
+@media (min-width: 640px) {
+  .SwipeCapture {
+    display: none;
+  }
+}
+
+.Close,
+.LeftButton {
+  cursor: pointer;
+  position: absolute;
+  top: 8px;
+}
+
+.Close {
+  color: var(--input-color);
+  right: 8px;
+}
+
+.LeftButton {
+  left: 8px;
+}

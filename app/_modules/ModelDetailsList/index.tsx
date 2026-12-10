@@ -7,7 +7,6 @@ import Panel from 'app/_components/Panel'
 import useComponentState from 'app/_hooks/useComponentState'
 import { useEffectOnce } from 'app/_hooks/useEffectOnce'
 import SpinnerV2 from 'app/_components/Spinner'
-import styled from 'styled-components'
 import Linker from 'app/_components/Linker'
 import MenuButton from 'app/_components/MenuButton'
 import AppSettings from 'app/_data-models/AppSettings'
@@ -17,10 +16,6 @@ import { IconExternalLink, IconHeart, IconLink } from '@tabler/icons-react'
 import TextButton from 'app/_components/TextButton'
 import { useStore } from 'statery'
 import { modelStore } from 'app/_store/modelStore'
-
-const StyledLinkIcon = styled(IconLink)`
-  cursor: pointer;
-`
 
 const ModelDetailsList = () => {
   const { availableModels = {}, modelDetails = {} } = useStore(modelStore)
@@ -155,7 +150,7 @@ const ModelDetailsList = () => {
                       })
                   }}
                 >
-                  <StyledLinkIcon />
+                  <IconLink className="cursor-pointer" />
                 </Linker>
                 <strong>{name}</strong>
               </div>

@@ -1,23 +1,11 @@
 import React from 'react'
-import styled from 'styled-components'
+import styles from '../DropDownMenu/dropDownMenu.module.css'
 
 export interface IDropDownMenuItem {
   children: React.ReactNode
   onClick(): void
   handleClose?: () => void
 }
-
-const StyledMenuItem = styled.li`
-  cursor: pointer;
-  font-size: 14px;
-  padding: 6px 16px;
-  width: 100%;
-
-  &:hover {
-    background-color: ${(props) => props.theme.navLinkActive};
-    color: ${(props) => props.theme.body};
-  }
-`
 
 const DropDownMenuItem = ({
   children,
@@ -29,7 +17,13 @@ const DropDownMenuItem = ({
     onClick()
   }
 
-  return <StyledMenuItem onClick={handleOnClick}>{children}</StyledMenuItem>
+  return (
+    <li>
+      <button className={styles.Item} onClick={handleOnClick} type="button">
+        {children}
+      </button>
+    </li>
+  )
 }
 
 export default DropDownMenuItem

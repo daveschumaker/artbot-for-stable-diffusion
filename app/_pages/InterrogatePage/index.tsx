@@ -2,7 +2,6 @@
 
 /* eslint-disable @next/next/no-img-element */
 import React, { useCallback, useEffect } from 'react'
-import styled from 'styled-components'
 import { Button } from 'app/_components/Button'
 import Input from 'app/_components/Input'
 import PageTitle from 'app/_components/PageTitle'
@@ -24,48 +23,6 @@ import { basePath } from 'BASE_PATH'
 import { IconAlertTriangle, IconPlus, IconRecycle } from '@tabler/icons-react'
 import Dropzone from 'app/_modules/Dropzone'
 import TextButton from 'app/_components/TextButton'
-
-const ContentWrapper = styled.div`
-  padding-top: 16px;
-`
-
-const Section = styled.div`
-  padding-top: 16px;
-  &:first-child {
-    padding-top: 0;
-  }
-`
-
-const SubSectionTitle = styled.div`
-  padding-bottom: 8px;
-`
-
-const InterrogationKey = styled.div`
-  font-size: 16px;
-  font-weight: 700;
-
-  padding-top: 8px;
-  &:first-child {
-    padding-top: 0;
-  }
-`
-
-const InterrogationTag = styled.div`
-  font-size: 14px;
-  padding-left: 16px;
-`
-
-const OptionsWrapper = styled.div`
-  display: flex;
-  flex-direction: column;
-  row-gap: 8px;
-`
-
-const ListItem = styled.li`
-  font-size: 14px;
-  padding-left: 16px;
-  padding-top: 8px;
-`
 
 enum SourceType {
   none = 'none',
@@ -396,16 +353,19 @@ const InterrogatePage = () => {
     sortedKeys.forEach((key: string) => {
       let formatKey = key.charAt(0).toUpperCase() + key.slice(1)
       elements.push(
-        <InterrogationKey key={key}>
+        <div className="pt-2 text-[16px] font-bold first:pt-0" key={key}>
           {formatKey.charAt(0).toUpperCase() + formatKey.slice(1)}
-        </InterrogationKey>
+        </div>
       )
 
       componentState.results.tags[key].forEach((obj: any = {}) => {
         elements.push(
-          <InterrogationTag key={obj.text + '_' + obj.confidence}>
+          <div
+            className="pl-4 text-[14px]"
+            key={obj.text + '_' + obj.confidence}
+          >
             {obj.text} ({Number(obj.confidence).toFixed(2)}%)
-          </InterrogationTag>
+          </div>
         )
       })
     })
@@ -429,14 +389,14 @@ const InterrogatePage = () => {
     <>
       <PageTitle>Interrogate Image (img2text)</PageTitle>
       {componentState.workers === 0 ? (
-        <SubSectionTitle>
+        <div className="pb-2">
           <div className="flex flex-row items-center text-amber-500">
             <IconAlertTriangle size={32} /> Warning: There are currently no
             workers available to process interrogation requests.
           </div>
-        </SubSectionTitle>
+        </div>
       ) : null}
-      <SubSectionTitle>
+      <div className="pb-2">
         Discover AI generated descriptions, suggested tags, or even predicted
         NSFW status for a given image. For more information,{' '}
         <Linker
@@ -447,25 +407,25 @@ const InterrogatePage = () => {
           read db0&apos;s blog
         </Linker>{' '}
         (creator of Stable Horde) about image interrogation.
-      </SubSectionTitle>
-      <OptionsWrapper>
-        <SubSectionTitle>
+      </div>
+      <div className="flex flex-col gap-y-2">
+        <div className="pb-2">
           <strong>Select interrogation types</strong>
           <ul>
-            <ListItem>
+            <li className="pl-4 pt-2 text-[14px]">
               <strong>Caption</strong>: Attempts to generate a caption that best
               describes an image.
-            </ListItem>
-            <ListItem>
+            </li>
+            <li className="pl-4 pt-2 text-[14px]">
               <strong>Interrogation</strong>: Attempts to generate a list of
               words and confidence levels that describe an image.
-            </ListItem>
-            <ListItem>
+            </li>
+            <li className="pl-4 pt-2 text-[14px]">
               <strong>NSFW</strong>: Attempts to predict if a given image is
               NSFW.
-            </ListItem>
+            </li>
           </ul>
-        </SubSectionTitle>
+        </div>
         <Checkbox
           label="Caption"
           checked={componentState.interrogations.caption}
@@ -481,9 +441,9 @@ const InterrogatePage = () => {
           checked={componentState.interrogations.nsfw}
           onChange={() => handleCheckboxClick('nsfw')}
         />
-      </OptionsWrapper>
+      </div>
       {componentState.jobComplete && (
-        <Section>
+        <div className="pt-4 first:pt-0">
           <div className="flex flex-row gap-2">
             <Button
               onClick={() => {
@@ -504,26 +464,26 @@ const InterrogatePage = () => {
               <IconRecycle /> Retry?
             </Button>
           </div>
-        </Section>
+        </div>
       )}
       {searchParams?.get('user-share') === 'true' && (
-        <Section>
-          <SubSectionTitle>
+        <div className="pt-4 first:pt-0">
+          <div className="pb-2">
             <strong>Interrogate image from your library</strong>
-          </SubSectionTitle>
+          </div>
           <div>
             <img
               alt={componentState.results.caption}
               src={`data:${componentState.sourceImageType};base64,${componentState.source_image}`}
             />
           </div>
-        </Section>
+        </div>
       )}
       {!componentState.jobPending && !componentState.jobComplete && (
-        <Section>
-          <SubSectionTitle>
+        <div className="pt-4 first:pt-0">
+          <div className="pb-2">
             <strong>Upload an image from a URL</strong>
-          </SubSectionTitle>
+          </div>
           <FlexRow pb={8}>
             <span style={{ lineHeight: '40px', marginRight: '16px' }}>
               URL:
@@ -554,11 +514,11 @@ const InterrogatePage = () => {
             </Button>
           </FlexRow>
           <Dropzone handleUpload={handleRequest} type={'interrogate'} />
-        </Section>
+        </div>
       )}
 
-      <Section>
-        <ContentWrapper>
+      <div className="pt-4 first:pt-0">
+        <div className="pt-4">
           {componentState.apiError && (
             <>
               <div className="mb-2 text-lg font-bold text-red-500">
@@ -567,27 +527,27 @@ const InterrogatePage = () => {
             </>
           )}
           {componentState.jobPending && (
-            <Section>
-              <SubSectionTitle>
+            <div className="pt-4 first:pt-0">
+              <div className="pb-2">
                 <strong>Waiting for interrogation results</strong>
-              </SubSectionTitle>
+              </div>
               <SpinnerV2 />
-            </Section>
+            </div>
           )}
           {componentState.jobComplete &&
             componentState.sourceImageType &&
             componentState.source_image && (
-              <Section>
-                <SubSectionTitle>
+              <div className="pt-4 first:pt-0">
+                <div className="pb-2">
                   <strong>Image interrogation results</strong>
-                </SubSectionTitle>
+                </div>
                 <div>
                   <img
                     alt={componentState.results.caption}
                     src={`data:${componentState.sourceImageType};base64,${componentState.source_image}`}
                   />
                 </div>
-              </Section>
+              </div>
             )}
           {componentState.jobComplete &&
             componentState.interrogations.caption === true && (
@@ -632,8 +592,8 @@ const InterrogatePage = () => {
                 {renderInterrogationKeys()}
               </div>
             )}
-        </ContentWrapper>
-      </Section>
+        </div>
+      </div>
     </>
   )
 }

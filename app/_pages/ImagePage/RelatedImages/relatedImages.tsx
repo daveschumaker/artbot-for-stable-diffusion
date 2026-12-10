@@ -1,10 +1,9 @@
 /* eslint-disable @next/next/no-img-element */
 import useScrollToLocation from 'app/_hooks/useScrollToLocation'
-import Link from 'next/link'
+import GalleryImageLink from 'app/_pages/ImagesPage/GalleryImageLink'
 import React from 'react'
 import { useCallback } from 'react'
 import LazyLoad from 'app/_components/LazyLoad'
-import styled from 'styled-components'
 import { trackEvent } from 'app/_api/telemetry'
 import useComponentState from 'app/_hooks/useComponentState'
 import { useWindowSize } from 'app/_hooks/useWindowSize'
@@ -18,47 +17,6 @@ import ConfirmationModal from 'app/_modules/ConfirmationModal'
 import FloatingActionButton from 'app/_components/FloatingActionButton/floatingActionButton'
 import TextButton from 'app/_components/TextButton'
 import MasonryLayout from 'app/_modules/MasonryLayout'
-
-const NonLink = styled.div`
-  cursor: pointer;
-  position: relative;
-`
-
-const ImageOverlay = styled.div`
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: 0;
-  left: 0;
-  background-color: gray;
-  opacity: 0.6;
-`
-
-const SelectCheck = styled(IconCircleCheck)`
-  position: absolute;
-  bottom: 4px;
-  right: 4px;
-`
-
-const StyledHeartIcon = styled(IconHeart)`
-  position: absolute;
-  top: 4px;
-  right: 4px;
-`
-
-const ButtonContainer = styled.div`
-  column-gap: 8px;
-  display: flex;
-  flex-direction: row;
-  row-gap: 4px;
-  max-width: 240px;
-  flex-wrap: wrap;
-  justify-content: end;
-
-  @media (min-width: 640px) {
-    max-width: 100%;
-  }
-`
 
 const RelatedImages = ({
   imageId,
@@ -149,8 +107,6 @@ const RelatedImages = ({
     ]
   )
 
-  const LinkEl = componentState.deleteMode ? NonLink : Link
-
   const filteredImages = images.filter((image) => {
     return image.jobId !== imageId
   })
@@ -215,7 +171,7 @@ const RelatedImages = ({
             <div className="text-sm mb-2 text-teal-500">
               selected ({componentState.deleteSelection.length})
             </div>
-            <ButtonContainer>
+            <div className="flex max-w-[240px] flex-wrap justify-end gap-x-2 gap-y-1 sm:max-w-full">
               <TextButton
                 onClick={() => {
                   setComponentState({ deleteMode: false, deleteSelection: [] })
@@ -255,7 +211,7 @@ const RelatedImages = ({
               >
                 delete
               </TextButton>
-            </ButtonContainer>
+            </div>
           </>
         )}
       </div>
@@ -276,9 +232,9 @@ const RelatedImages = ({
               return (
                 <LazyLoad key={image.jobId}>
                   <div className="relative">
-                    <LinkEl
+                    <GalleryImageLink
                       href={`/image/${image.jobId}`}
-                      passHref
+                      selecting={componentState.deleteMode}
                       onClick={(e) =>
                         handleImageClick({
                           e,
@@ -301,17 +257,32 @@ const RelatedImages = ({
                       />
                       {componentState.deleteMode &&
                         componentState.deleteSelection.indexOf(image.id) >=
-                          0 && <ImageOverlay></ImageOverlay>}
+                          0 && (
+                          <div className="absolute inset-0 bg-[gray] opacity-60" />
+                        )}
                       {componentState.deleteMode &&
                         componentState.deleteSelection.indexOf(image.id) ===
-                          -1 && <SelectCheck />}
+                          -1 && (
+                          <IconCircleCheck className="absolute bottom-1 right-1" />
+                        )}
                       {componentState.deleteMode &&
                         componentState.deleteSelection.indexOf(image.id) >=
-                          0 && <SelectCheck fill="blue" stroke="white" />}
+                          0 && (
+                          <IconCircleCheck
+                            className="absolute bottom-1 right-1"
+                            fill="blue"
+                            stroke="white"
+                          />
+                        )}
                       {image.favorited && (
-                        <StyledHeartIcon fill="#14B8A6" width={2} size={32} />
+                        <IconHeart
+                          className="absolute right-1 top-1"
+                          fill="#14B8A6"
+                          width={2}
+                          size={32}
+                        />
                       )}
-                    </LinkEl>
+                    </GalleryImageLink>
                   </div>
                 </LazyLoad>
               )
