@@ -1,5 +1,5 @@
 import React, { ReactElement, useEffect, useRef } from 'react'
-import styled from 'styled-components'
+import styles from './dropDownMenu.module.css'
 import { useOnClickOutside } from 'app/_hooks/useOnClickOutside'
 import { IDropDownMenuItem } from '../DropDownMenuItem/dropDownMenuItem'
 
@@ -9,37 +9,12 @@ interface Props {
   position?: string
 }
 
-interface StyleProps {
-  position?: string
-  ref?: any
-}
-
-const StyledDropDownMenu = styled.div<StyleProps>`
-  background-color: var(--body-color);
-  border: 2px solid ${(props) => props.theme.navLinkActive};
-  border-radius: 4px;
-  /* padding: 4px 0; */
-  position: absolute;
-  top: 0;
-  width: 240px;
-  right: -2px;
-  top: 36px;
-  z-index: 15;
-
-  ${(props) => {
-    if (props.position === 'left') {
-      return `left: 0;`
-    } else {
-      return 'right: -2px;'
-    }
-  }}
-`
 const DropDownMenu = ({
   children,
   handleClose = () => {},
   position = ''
 }: Props) => {
-  const ref = useRef(undefined)
+  const ref = useRef<HTMLDivElement>(null)
   useOnClickOutside(ref, () => {
     setTimeout(() => {
       handleClose()
@@ -64,12 +39,20 @@ const DropDownMenu = ({
 
   return (
     <>
-      <StyledDropDownMenu position={position} ref={ref}>
+      <div
+        className={
+          position === 'left' ? `${styles.Menu} ${styles.Left}` : styles.Menu
+        }
+        ref={ref}
+      >
         <ul>
           {React.Children.map(
             children,
             (child: ReactElement<IDropDownMenuItem>) => {
-              if (React.isValidElement(child)) {
+              if (
+                React.isValidElement(child) &&
+                typeof child.type !== 'string'
+              ) {
                 return React.cloneElement(child, { handleClose })
               }
 
@@ -77,9 +60,13 @@ const DropDownMenu = ({
             }
           )}
         </ul>
-      </StyledDropDownMenu>
+      </div>
     </>
   )
 }
 
 export default DropDownMenu
+
+export const DropDownMenuSeparator = () => (
+  <li className={styles.Separator} role="separator" />
+)

@@ -1,18 +1,12 @@
 import React from 'react'
-import styled from 'styled-components'
+import styles from './text.module.css'
 
-const HideTextWrapper = styled.span`
-  display: none;
-  @media (min-width: 718px) {
-    display: inline-block;
-  }
-`
 interface Props {
   children: React.ReactNode
 }
 
 const MobileHideText = (props: Props) => {
-  return <HideTextWrapper>{props.children}</HideTextWrapper>
+  return <span className={styles.HideOnMobile}>{props.children}</span>
 }
 
 export default MobileHideText

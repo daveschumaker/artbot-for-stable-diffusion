@@ -1,0 +1,38 @@
+.NavButton {
+  align-items: center;
+  background-color: white;
+  border: 1px solid black;
+  border-radius: 50%;
+  bottom: 0;
+  box-shadow: 2px 2px 4px 1px rgb(0 0 0 / 75%);
+  color: black;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  height: 75px;
+  justify-content: center;
+  margin: auto 0;
+  position: absolute;
+  top: 0;
+  user-select: none;
+  width: 75px;
+}
+
+.Next {
+  right: 8px;
+}
+
+.Prev {
+  left: 8px;
+}
+
+.NavButton:active {
+  transform: scale(0.98);
+}
+
+@media (min-width: 640px) {
+  .NavButton {
+    height: 50px;
+    width: 50px;
+  }
+}

@@ -1,0 +1,15 @@
+.Text {
+  font-size: 18px;
+  line-height: 28px;
+  margin-bottom: 20px;
+}
+
+.HideOnMobile {
+  display: none;
+}
+
+@media (min-width: 718px) {
+  .HideOnMobile {
+    display: inline-block;
+  }
+}

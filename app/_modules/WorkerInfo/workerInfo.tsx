@@ -1,6 +1,5 @@
 import clsx from 'clsx'
 import { HTMLAttributes, useState } from 'react'
-import styled from 'styled-components'
 import AppSettings from 'app/_data-models/AppSettings'
 import { setWorker } from 'app/_store/userStore'
 import { clientHeader, getApiHostServer } from 'app/_utils/appUtils'
@@ -29,41 +28,6 @@ declare module 'react' {
     name?: string | undefined
   }
 }
-
-const WorkerTitle = styled.div`
-  align-items: center;
-  column-gap: 2px;
-  display: flex;
-  flex-direction: row;
-  margin-left: -8px;
-`
-
-const WorkerId = styled.div`
-  align-items: center;
-  column-gap: 4px;
-  cursor: pointer;
-  display: flex;
-  flex-direction: row;
-  font-family: monospace;
-  font-size: 14px;
-`
-
-const WorkerStatus = styled.div`
-  font-size: 14px;
-  margin-top: 8px;
-`
-
-const Spacer = styled.div`
-  margin-bottom: 8px;
-`
-
-const ExpandModels = styled(Row)`
-  align-items: center;
-  display: flex;
-  flex-direction: row;
-  column-gap: 8px;
-  cursor: pointer;
-`
 
 const WorkerInfo = ({ editable, worker, workers }: any) => {
   const [showModels, setShowModels] = useState(false)
@@ -134,12 +98,13 @@ const WorkerInfo = ({ editable, worker, workers }: any) => {
         key={worker.id}
       >
         <div>
-          <WorkerTitle>
+          <div className="-ml-2 flex items-center gap-x-0.5">
             <a name={worker.id} />
             <IconPoint size={28} fill={statusColor} stroke={statusColor} />
             <strong>{worker.name}</strong>
-          </WorkerTitle>
-          <WorkerId
+          </div>
+          <div
+            className="flex cursor-pointer items-center gap-x-1 font-mono text-[14px]"
             onClick={() => {
               navigator?.clipboard?.writeText(`${worker.id}`).then(() => {
                 showSuccessToast({ message: 'Worker ID copied!' })
@@ -148,11 +113,11 @@ const WorkerInfo = ({ editable, worker, workers }: any) => {
           >
             <IconCopy />
             id: {worker.id}
-          </WorkerId>
+          </div>
           {worker.info && (
             <div className="pt-2 text-sm italic">{worker.info}</div>
           )}
-          <WorkerStatus>
+          <div className="mt-2 text-[14px]">
             <div>
               Status:{' '}
               <strong>
@@ -164,7 +129,7 @@ const WorkerInfo = ({ editable, worker, workers }: any) => {
             <div>
               Total uptime: <strong>{formatSeconds(worker.uptime)}</strong>
             </div>
-            <Spacer />
+            <div className="mb-2" />
             <div>
               Threads: <strong>{worker.threads}</strong>
             </div>
@@ -191,7 +156,7 @@ const WorkerInfo = ({ editable, worker, workers }: any) => {
                   : 'N/A'}
               </strong>
             </div>
-            <Spacer />
+            <div className="mb-2" />
             <div>
               Kudos earned:{' '}
               <strong>{worker?.kudos_rewards?.toLocaleString()}</strong>
@@ -200,7 +165,7 @@ const WorkerInfo = ({ editable, worker, workers }: any) => {
               Requests completed:{' '}
               <strong>{worker.requests_fulfilled?.toLocaleString()}</strong>
             </div>
-            <Spacer />
+            <div className="mb-2" />
             <table>
               <tbody>
                 <tr>
@@ -231,8 +196,8 @@ const WorkerInfo = ({ editable, worker, workers }: any) => {
                 </tr>
               </tbody>
             </table>
-            <Spacer />
-          </WorkerStatus>
+            <div className="mb-2" />
+          </div>
         </div>
 
         {/* <div
@@ -308,12 +273,15 @@ const WorkerInfo = ({ editable, worker, workers }: any) => {
           </div>
         )}
 
-        <Spacer />
+        <div className="mb-2" />
 
-        <ExpandModels onClick={() => setShowModels(true)}>
+        <Row
+          className="flex cursor-pointer items-center gap-x-2"
+          onClick={() => setShowModels(true)}
+        >
           {showModels ? <IconChevronDown /> : <IconChevronRight />}
           Models ({worker?.models?.length ?? 0})
-        </ExpandModels>
+        </Row>
       </div>
     </>
   )

@@ -1,18 +1,12 @@
 import React from 'react'
-import styled from 'styled-components'
+import styles from './text.module.css'
 
 interface TextProps {
   children?: React.ReactNode
 }
 
-const StyledText = styled.div`
-  font-size: 18px;
-  line-height: 28px;
-  margin-bottom: 20px;
-`
-
 const Text = (props: TextProps) => {
-  return <StyledText>{props.children}</StyledText>
+  return <div className={styles.Text}>{props.children}</div>
 }
 
 export default Text

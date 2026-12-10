@@ -6,8 +6,8 @@ import Head from 'next/head'
 import React, { useCallback, useEffect } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
+import GalleryImageLink from 'app/_pages/ImagesPage/GalleryImageLink'
 import LazyLoad from 'app/_components/LazyLoad'
-import styled from 'styled-components'
 
 import useGalleryImageModal from 'app/_pages/ImagesPage/useGalleryImageModal'
 
@@ -45,7 +45,9 @@ import ConfirmationModal from 'app/_modules/ConfirmationModal'
 import FloatingActionButton from 'app/_components/FloatingActionButton/floatingActionButton'
 import Modal from 'app/_modules/Modal'
 import SpinnerV2 from 'app/_components/Spinner'
-import DropDownMenu from 'app/_components/DropDownMenu/dropDownMenu'
+import DropDownMenu, {
+  DropDownMenuSeparator
+} from 'app/_components/DropDownMenu/dropDownMenu'
 import DropDownMenuItem from 'app/_components/DropDownMenuItem'
 import TextButton from 'app/_components/TextButton'
 import MasonryLayout from 'app/_modules/MasonryLayout'
@@ -64,52 +66,6 @@ const toSearchParamsInit = (
   }
   return result
 }
-
-const MenuSeparator = styled.div`
-  width: 100%;
-  border-bottom: 1px solid ${(props) => props.theme.navLinkActive};
-`
-
-const NonLink = styled.div`
-  cursor: pointer;
-  position: relative;
-`
-
-const ImageOverlay = styled.div`
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  right: 0;
-  left: 0;
-  background-color: gray;
-  opacity: 0.6;
-`
-
-const SelectCheck = styled(IconCircleCheck)`
-  position: absolute;
-  bottom: 4px;
-  right: 4px;
-`
-
-const StyledHeartIcon = styled(IconHeart)`
-  position: absolute;
-  top: 4px;
-  right: 4px;
-`
-
-const ButtonContainer = styled.div`
-  column-gap: 8px;
-  display: flex;
-  flex-direction: row;
-  row-gap: 4px;
-  max-width: 240px;
-  flex-wrap: wrap;
-  justify-content: end;
-
-  @media (min-width: 640px) {
-    max-width: 100%;
-  }
-`
 
 const ImagesPage = () => {
   const confirmationModal = useModal(ConfirmationModal)
@@ -601,8 +557,6 @@ const ImagesPage = () => {
     setComponentState(updateObject)
   }, [searchParams, setComponentState])
 
-  const LinkEl = componentState.deleteMode ? NonLink : Link
-
   const countDescriptor = () => {
     const descriptorMap = {
       model: `"${searchParams?.get('model') || ''}" `,
@@ -833,7 +787,7 @@ const ImagesPage = () => {
                 >
                   Show upscaled
                 </DropDownMenuItem>
-                <MenuSeparator />
+                <DropDownMenuSeparator />
                 <DropDownMenuItem
                   onClick={() => {
                     setComponentState({
@@ -931,7 +885,7 @@ const ImagesPage = () => {
               }}
             >
               {/* <MenuItem>Select images...</MenuItem>
-                <MenuSeparator /> */}
+                <DropDownMenuSeparator /> */}
               <DropDownMenuItem
                 onClick={() => {
                   setComponentState({
@@ -962,7 +916,7 @@ const ImagesPage = () => {
               >
                 Dynamic Layout
               </DropDownMenuItem>
-              <MenuSeparator />
+              <DropDownMenuSeparator />
               <DropDownMenuItem
                 onClick={() => {
                   setComponentState({
@@ -1044,7 +998,7 @@ const ImagesPage = () => {
             <div className="mb-2 text-sm text-teal-500">
               selected ({componentState.deleteSelection.length})
             </div>
-            <ButtonContainer>
+            <div className="flex max-w-[240px] flex-wrap justify-end gap-x-2 gap-y-1 sm:max-w-full">
               <TextButton
                 onClick={() => {
                   setComponentState({ deleteMode: false, deleteSelection: [] })
@@ -1084,7 +1038,7 @@ const ImagesPage = () => {
               >
                 delete
               </TextButton>
-            </ButtonContainer>
+            </div>
           </>
         )}
       </div>
@@ -1156,9 +1110,9 @@ const ImagesPage = () => {
                   return (
                     <LazyLoad key={image.jobId}>
                       <div className="relative">
-                        <LinkEl
+                        <GalleryImageLink
                           href={`/image/${image.jobId}`}
-                          passHref
+                          selecting={componentState.deleteMode}
                           onClick={(e) =>
                             handleImageClick(e, image.id, image.jobId)
                           }
@@ -1198,21 +1152,32 @@ const ImagesPage = () => {
                           />
                           {componentState.deleteMode &&
                             componentState.deleteSelection.indexOf(image.id) >=
-                              0 && <ImageOverlay></ImageOverlay>}
+                              0 && (
+                              <div className="absolute inset-0 bg-[gray] opacity-60" />
+                            )}
                           {componentState.deleteMode &&
                             componentState.deleteSelection.indexOf(image.id) ===
-                              -1 && <SelectCheck />}
+                              -1 && (
+                              <IconCircleCheck className="absolute bottom-1 right-1" />
+                            )}
                           {componentState.deleteMode &&
                             componentState.deleteSelection.indexOf(image.id) >=
-                              0 && <SelectCheck fill="blue" stroke="white" />}
+                              0 && (
+                              <IconCircleCheck
+                                className="absolute bottom-1 right-1"
+                                fill="blue"
+                                stroke="white"
+                              />
+                            )}
                           {image.favorited && (
-                            <StyledHeartIcon
+                            <IconHeart
+                              className="absolute right-1 top-1"
                               fill="#14B8A6"
                               width={1}
                               size={32}
                             />
                           )}
-                        </LinkEl>
+                        </GalleryImageLink>
                       </div>
                     </LazyLoad>
                   )
@@ -1240,9 +1205,9 @@ const ImagesPage = () => {
                   return (
                     <LazyLoad key={image.jobId}>
                       <div className="relative">
-                        <LinkEl
+                        <GalleryImageLink
                           href={`/image/${image.jobId}`}
-                          passHref
+                          selecting={componentState.deleteMode}
                           onClick={(e) =>
                             handleImageClick(e, image.id, image.jobId)
                           }
@@ -1270,21 +1235,32 @@ const ImagesPage = () => {
                           />
                           {componentState.deleteMode &&
                             componentState.deleteSelection.indexOf(image.id) >=
-                              0 && <ImageOverlay></ImageOverlay>}
+                              0 && (
+                              <div className="absolute inset-0 bg-[gray] opacity-60" />
+                            )}
                           {componentState.deleteMode &&
                             componentState.deleteSelection.indexOf(image.id) ===
-                              -1 && <SelectCheck />}
+                              -1 && (
+                              <IconCircleCheck className="absolute bottom-1 right-1" />
+                            )}
                           {componentState.deleteMode &&
                             componentState.deleteSelection.indexOf(image.id) >=
-                              0 && <SelectCheck fill="blue" stroke="white" />}
+                              0 && (
+                              <IconCircleCheck
+                                className="absolute bottom-1 right-1"
+                                fill="blue"
+                                stroke="white"
+                              />
+                            )}
                           {image.favorited && (
-                            <StyledHeartIcon
+                            <IconHeart
+                              className="absolute right-1 top-1"
                               fill="#14B8A6"
                               width={1}
                               size={32}
                             />
                           )}
-                        </LinkEl>
+                        </GalleryImageLink>
                       </div>
                     </LazyLoad>
                   )
