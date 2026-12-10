@@ -9,12 +9,14 @@ import 'fake-indexeddb/auto'
 
 jest.mock('fabric', () => {
   class Canvas {
-    loadFromJSON = jest.fn(() => Promise.resolve())
+    async loadFromJSON() {}
+    async dispose() {}
     setDimensions = jest.fn()
     toDataURL = () => 'data:image/webp;base64,TUFTSw=='
   }
   return {
     Canvas,
+    StaticCanvas: Canvas,
     config: { configure: jest.fn() },
     FabricObject: { ownDefaults: {} },
     filters: {},
@@ -27,6 +29,7 @@ jest.mock('app/_utils/promptUtils', () => ({
   savePrompt: jest.fn()
 }))
 
+import { Canvas } from 'fabric'
 import { uploadInpaint } from './imageDetailsCommon'
 import CreateCanvas from 'app/_data-models/CreateCanvas'
 import {
@@ -58,7 +61,41 @@ describe('uploadInpaint', () => {
   })
 
   it('getMaskForInput resolves with an empty mask when none was saved', async () => {
+    storeCanvas('maskLayer', { objects: [] })
     await expect(CreateCanvas.getMaskForInput(null, 512, 512)).resolves.toBe('')
+  })
+
+  it('renders the selected layer even when the editor holds a different mask', async () => {
+    const selected = { objects: [{ type: 'Rect', left: 20 }] }
+    storeCanvas('maskLayer', { objects: [{ type: 'Rect', left: 80 }] })
+    const load = jest.spyOn(Canvas.prototype, 'loadFromJSON')
+    try {
+      await expect(
+        CreateCanvas.getMaskForInput(selected, 128, 64)
+      ).resolves.toBe('TUFTSw==')
+      expect(load).toHaveBeenCalledWith(selected, expect.any(Function), {
+        signal: undefined
+      })
+    } finally {
+      load.mockRestore()
+    }
+  })
+
+  it('rejects a failed Fabric load and disposes the temporary canvas', async () => {
+    const failure = new Error('Invalid mask object')
+    const load = jest
+      .spyOn(Canvas.prototype, 'loadFromJSON')
+      .mockRejectedValueOnce(failure)
+    const dispose = jest.spyOn(Canvas.prototype, 'dispose')
+    try {
+      await expect(
+        CreateCanvas.getMaskForInput({ objects: [] }, 128, 64)
+      ).rejects.toBe(failure)
+      expect(dispose).toHaveBeenCalledTimes(1)
+    } finally {
+      load.mockRestore()
+      dispose.mockRestore()
+    }
   })
 
   it('loads the image without a mask when none was saved', async () => {

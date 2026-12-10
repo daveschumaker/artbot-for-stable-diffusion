@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 
 import PageTitle from 'app/_components/PageTitle'
 import { loadEditPrompt, SourceProcessing } from 'app/_utils/promptUtils'
-import { getBase64FromDraw } from 'app/_store/canvasStore'
+import { getBase64FromDraw, setI2iUploaded } from 'app/_store/canvasStore'
 import { getDefaultPrompt } from 'app/_utils/db'
 import { useStore } from 'statery'
 import { appInfoStore } from 'app/_store/appStore'
@@ -20,7 +20,10 @@ import { kudosCostV2 } from 'app/_utils/kudosCost'
 import { CreatePageMode } from 'app/_utils/loadInputCache'
 import ActionPanel from 'app/_pages/CreatePage/ActionPanel'
 import useComponentState from 'app/_hooks/useComponentState'
-import { uploadInpaint } from 'app/_controllers/imageDetailsCommon'
+import {
+  renderSavedMask,
+  restoreCanvasLayers
+} from 'app/_controllers/imageDetailsCommon'
 import { handleCreateClick } from './createPage.controller'
 import PromptInput from 'app/_pages/CreatePage/PromptInput'
 import { CreatePageQueryParams } from '_types/artbot'
@@ -55,7 +58,9 @@ const CreatePage = ({ className }: any) => {
 
   const [build, setBuild] = useState(buildId)
   const [query, setQuery] = useState<CreatePageQueryParams>({})
-  const latestLoadId = useRef(0)
+  const [restoreStatus, setRestoreStatus] = useState<
+    'loading' | 'ready' | 'mask-error'
+  >('loading')
 
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -73,6 +78,7 @@ const CreatePage = ({ className }: any) => {
   }, [build, buildId])
 
   const handleSubmit = useCallback(() => {
+    if (restoreStatus !== 'ready') return
     handleCreateClick({
       input,
       pending,
@@ -82,7 +88,7 @@ const CreatePage = ({ className }: any) => {
       setPending,
       disableRedirect: !!width && width > 1100
     })
-  }, [input, pending, router, setErrors, setInput, width])
+  }, [input, pending, router, setErrors, setInput, width, restoreStatus])
 
   const handleEnterKeyPress = useCallback(
     (event: KeyboardEvent) => {
@@ -159,211 +165,230 @@ const CreatePage = ({ className }: any) => {
     }
   }
 
-  const handleInitLoad = useCallback(async () => {
-    const loadId = ++latestLoadId.current
+  const handleInitLoad = useCallback(
+    async (signal: AbortSignal) => {
+      setRestoreStatus('loading')
 
-    await updateLocalStorate()
+      await updateLocalStorate()
 
-    // Set initial state here as default. Will act as fallback in case none of the other options work.
-    let initialState: DefaultPromptInput | null = new DefaultPromptInput()
+      // Set initial state here as default. Will act as fallback in case none of the other options work.
+      let initialState: DefaultPromptInput | null = new DefaultPromptInput()
 
-    // Step 1. Load user prompt settings, if available
-    const promptInput = await PromptInputSettings.load()
+      // Step 1. Load user prompt settings, if available
+      const promptInput = await PromptInputSettings.load()
 
-    initialState = { ...promptInput } as DefaultPromptInput
+      initialState = { ...promptInput } as DefaultPromptInput
 
-    if (initialState && initialState.source_image) {
-      // Saved input without a mask, such as img2img, is left as it is.
-      uploadInpaint(initialState, {
-        clone: true,
-        onlyWithMask: true,
-        useSourceImg: true,
-        useSourceMask: true
-      })
-    }
+      // Step 2. Check if drawing mode
+      if (query[CreatePageMode.LOAD_DRAWING]) {
+        initialState = null
+        // loadEditPrompt types control_type as a plain string, but the saved
+        // value always comes from a DefaultPromptInput's CONTROL_TYPES field.
+        initialState = {
+          ...new DefaultPromptInput(),
+          ...(loadEditPrompt() || {}),
+          // These come last because saved prompt data has an empty source image.
+          source_image: getBase64FromDraw().base64,
+          source_processing: SourceProcessing.Img2Img
+        } as DefaultPromptInput
 
-    // Step 2. Check if drawing mode
-    if (query[CreatePageMode.LOAD_DRAWING]) {
-      initialState = null
-      // loadEditPrompt types control_type as a plain string, but the saved
-      // value always comes from a DefaultPromptInput's CONTROL_TYPES field.
-      initialState = {
-        ...new DefaultPromptInput(),
-        ...(loadEditPrompt() || {}),
-        // These come last because saved prompt data has an empty source image.
-        source_image: getBase64FromDraw().base64,
-        source_processing: SourceProcessing.Img2Img
-      } as DefaultPromptInput
+        logToConsole({
+          data: initialState,
+          name: 'LoadInput_Step_3',
+          debugKey: 'DEBUG_LOAD_INPUT'
+        })
+      }
+
+      // Step 3. Validate various prompt parameters (e.g., correct model vs. source_processing type)
+      // TODO: Move into subfolder / function?
+
+      // Step 3a.
+      if (
+        initialState &&
+        initialState.models &&
+        initialState?.models?.length === 0
+      ) {
+        initialState.models = ['stable_diffusion']
+
+        logToConsole({
+          data: initialState,
+          name: 'LoadInput_Step_4a',
+          debugKey: 'DEBUG_LOAD_INPUT'
+        })
+      }
+
+      // Step 3b.
+      if (
+        initialState &&
+        initialState.models &&
+        initialState.models[0] === 'stable_diffusion_2'
+      ) {
+        initialState.sampler = 'dpmsolver'
+        logToConsole({
+          data: initialState,
+          name: 'LoadInput_Step_4b',
+          debugKey: 'DEBUG_LOAD_INPUT'
+        })
+      }
+
+      // Step 3c.
+      if (initialState && !initialState.sampler) {
+        initialState.sampler = 'k_euler'
+
+        logToConsole({
+          data: initialState,
+          name: 'LoadInput_Step_4c',
+          debugKey: 'DEBUG_LOAD_INPUT'
+        })
+      }
+
+      // Step 3d.
+      if (
+        (initialState &&
+          initialState.numImages &&
+          isNaN(initialState.numImages)) ||
+        (initialState && !initialState.numImages)
+      ) {
+        initialState.numImages = 1
+
+        logToConsole({
+          data: initialState,
+          name: 'LoadInput_Step_4d',
+          debugKey: 'DEBUG_LOAD_INPUT'
+        })
+      }
+
+      // Step 3e.
+      // Handle state where tiling is incorrectly set in case of img2img or inpainting
+      const hasSourceImageOrMask =
+        (initialState && initialState.source_image) ||
+        (initialState && initialState.source_mask)
+      const hasInvalidModel =
+        initialState &&
+        initialState.models &&
+        initialState.models[0] === 'Stable Diffusion 2 Depth'
+      if (
+        initialState &&
+        (hasSourceImageOrMask || hasInvalidModel) &&
+        initialState.tiling === true
+      ) {
+        initialState.tiling = false
+        logToConsole({
+          data: initialState,
+          name: 'LoadInput_Step_4e',
+          debugKey: 'DEBUG_LOAD_INPUT'
+        })
+      }
+
+      // Step 4. Check for other query param states.
+      // Step 4a. If query param is for loading a model, set model:
+      if (
+        initialState &&
+        query[CREATE_PAGE_PARAM.LoadModel as keyof CreatePageQueryParams]
+      ) {
+        initialState.models = [
+          query[
+            CREATE_PAGE_PARAM.LoadModel as keyof CreatePageQueryParams
+          ] as string
+        ]
+
+        logToConsole({
+          data: initialState,
+          name: 'LoadInput_Step_5a',
+          debugKey: 'DEBUG_LOAD_INPUT'
+        })
+      }
+
+      // Step 4b. If query param is a prompt, set prompt:
+      if (
+        initialState &&
+        query[CREATE_PAGE_PARAM.Prompt as keyof CreatePageQueryParams]
+      ) {
+        initialState.prompt = query[CreatePageMode.PROMPT] as string
+
+        logToConsole({
+          data: initialState,
+          name: 'LoadInput_Step_5b',
+          debugKey: 'DEBUG_LOAD_INPUT'
+        })
+      }
+
+      // Step 5. Validate if inpainting or img2img
+      let maskRestoreFailed = false
+      if (initialState?.source_image && initialState.maskData) {
+        try {
+          const rendered = await renderSavedMask(initialState, signal)
+          // Preserve the original request bytes when a saved image has both formats.
+          initialState.source_mask ||= rendered
+        } catch {
+          maskRestoreFailed = true
+        }
+      }
+      if (initialState?.source_mask && initialState?.source_image) {
+        initialState.source_processing = SourceProcessing.InPainting
+      } else if (initialState?.source_image) {
+        initialState.source_processing = SourceProcessing.Img2Img
+      } else if (initialState?.source_mask && !initialState?.source_image) {
+        initialState.source_mask = ''
+        initialState.source_processing = SourceProcessing.Prompt
+      }
+
+      // Step 6. Handle preset query param
+      if (query[CreatePageMode.PRESET]) {
+        const { handleUsePreset } = await import(
+          './PromptInput/StylePresetsDropdown/presetController'
+        )
+        const presetInput = handleUsePreset({
+          key: query[CreatePageMode.PRESET],
+          input: initialState as DefaultPromptInput
+        })
+
+        // presetInput spreads a full DefaultPromptInput, so the merge is complete.
+        initialState = { ...initialState, ...presetInput } as DefaultPromptInput
+      }
+
+      // A newer load started while this one was waiting, so its result wins.
+      if (signal.aborted) {
+        return
+      }
+
+      // Step 6. Set input
+      if (initialState?.source_image && !query[CreatePageMode.LOAD_DRAWING]) {
+        restoreCanvasLayers({
+          canvasData: initialState.canvasData,
+          maskData: maskRestoreFailed ? null : initialState.maskData
+        })
+        if (initialState.source_mask) {
+          setI2iUploaded({
+            base64String: `data:image/webp;base64,${initialState.source_image}`,
+            width: initialState.width,
+            height: initialState.height
+          })
+        }
+      }
+      setInput({ ...(initialState as DefaultPromptInput) })
+      setRestoreStatus(maskRestoreFailed ? 'mask-error' : 'ready')
 
       logToConsole({
         data: initialState,
-        name: 'LoadInput_Step_3',
+        name: 'LoadInput_Step_8',
         debugKey: 'DEBUG_LOAD_INPUT'
       })
-    }
 
-    // Step 3. Validate various prompt parameters (e.g., correct model vs. source_processing type)
-    // TODO: Move into subfolder / function?
-
-    // Step 3a.
-    if (
-      initialState &&
-      initialState.models &&
-      initialState?.models?.length === 0
-    ) {
-      initialState.models = ['stable_diffusion']
-
-      logToConsole({
-        data: initialState,
-        name: 'LoadInput_Step_4a',
-        debugKey: 'DEBUG_LOAD_INPUT'
-      })
-    }
-
-    // Step 3b.
-    if (
-      initialState &&
-      initialState.models &&
-      initialState.models[0] === 'stable_diffusion_2'
-    ) {
-      initialState.sampler = 'dpmsolver'
-      logToConsole({
-        data: initialState,
-        name: 'LoadInput_Step_4b',
-        debugKey: 'DEBUG_LOAD_INPUT'
-      })
-    }
-
-    // Step 3c.
-    if (initialState && !initialState.sampler) {
-      initialState.sampler = 'k_euler'
-
-      logToConsole({
-        data: initialState,
-        name: 'LoadInput_Step_4c',
-        debugKey: 'DEBUG_LOAD_INPUT'
-      })
-    }
-
-    // Step 3d.
-    if (
-      (initialState &&
-        initialState.numImages &&
-        isNaN(initialState.numImages)) ||
-      (initialState && !initialState.numImages)
-    ) {
-      initialState.numImages = 1
-
-      logToConsole({
-        data: initialState,
-        name: 'LoadInput_Step_4d',
-        debugKey: 'DEBUG_LOAD_INPUT'
-      })
-    }
-
-    // Step 3e.
-    // Handle state where tiling is incorrectly set in case of img2img or inpainting
-    const hasSourceImageOrMask =
-      (initialState && initialState.source_image) ||
-      (initialState && initialState.source_mask)
-    const hasInvalidModel =
-      initialState &&
-      initialState.models &&
-      initialState.models[0] === 'Stable Diffusion 2 Depth'
-    if (
-      initialState &&
-      (hasSourceImageOrMask || hasInvalidModel) &&
-      initialState.tiling === true
-    ) {
-      initialState.tiling = false
-      logToConsole({
-        data: initialState,
-        name: 'LoadInput_Step_4e',
-        debugKey: 'DEBUG_LOAD_INPUT'
-      })
-    }
-
-    // Step 4. Check for other query param states.
-    // Step 4a. If query param is for loading a model, set model:
-    if (
-      initialState &&
-      query[CREATE_PAGE_PARAM.LoadModel as keyof CreatePageQueryParams]
-    ) {
-      initialState.models = [
-        query[
-          CREATE_PAGE_PARAM.LoadModel as keyof CreatePageQueryParams
-        ] as string
-      ]
-
-      logToConsole({
-        data: initialState,
-        name: 'LoadInput_Step_5a',
-        debugKey: 'DEBUG_LOAD_INPUT'
-      })
-    }
-
-    // Step 4b. If query param is a prompt, set prompt:
-    if (
-      initialState &&
-      query[CREATE_PAGE_PARAM.Prompt as keyof CreatePageQueryParams]
-    ) {
-      initialState.prompt = query[CreatePageMode.PROMPT] as string
-
-      logToConsole({
-        data: initialState,
-        name: 'LoadInput_Step_5b',
-        debugKey: 'DEBUG_LOAD_INPUT'
-      })
-    }
-
-    // Step 5. Validate if inpainting or img2img
-    if (initialState?.source_mask && initialState?.source_image) {
-      initialState.source_processing = SourceProcessing.InPainting
-    } else if (initialState?.source_image) {
-      initialState.source_processing = SourceProcessing.Img2Img
-    } else if (initialState?.source_mask && !initialState?.source_image) {
-      initialState.source_mask = ''
-      initialState.source_processing = SourceProcessing.Prompt
-    }
-
-    // Step 6. Handle preset query param
-    if (query[CreatePageMode.PRESET]) {
-      const { handleUsePreset } = await import(
-        './PromptInput/StylePresetsDropdown/presetController'
-      )
-      const presetInput = handleUsePreset({
-        key: query[CreatePageMode.PRESET],
-        input: initialState as DefaultPromptInput
-      })
-
-      // presetInput spreads a full DefaultPromptInput, so the merge is complete.
-      initialState = { ...initialState, ...presetInput } as DefaultPromptInput
-    }
-
-    // A newer load started while this one was waiting, so its result wins.
-    if (loadId !== latestLoadId.current) {
-      return
-    }
-
-    // Step 6. Set input
-    setInput({ ...(initialState as DefaultPromptInput) })
-
-    logToConsole({
-      data: initialState,
-      name: 'LoadInput_Step_8',
-      debugKey: 'DEBUG_LOAD_INPUT'
-    })
-
-    // Step 7. Set pageLoaded so we can start error checking and auto saving input.
-    setPageLoaded(true)
-  }, [query, setInput, setPageLoaded])
+      // Step 7. Set pageLoaded so we can start error checking and auto saving input.
+      setPageLoaded(true)
+    },
+    [query, setInput, setPageLoaded]
+  )
 
   // DO NOT SET INPUT STUFF until after useEffect runs! Let this function be the sole source of input truth.
   // Check various load states and modes for CreatePage and set preferences based on that here.
   // Thoughts: if we handle all initial input state here, we shouldn't need to track various modes.
   // e.g., anywhere else on the site uses the "savePrompt" method. This simply loads it.
   useEffect(() => {
-    handleInitLoad()
+    const controller = new AbortController()
+    handleInitLoad(controller.signal)
+    return () => controller.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query])
 
@@ -404,7 +429,7 @@ const CreatePage = ({ className }: any) => {
     return () => {
       observer.disconnect()
     }
-  }, [width])
+  }, [width, restoreStatus])
 
   const totalImagesRequested = countImagesToGenerate(input)
 
@@ -426,6 +451,27 @@ const CreatePage = ({ className }: any) => {
     isNaN(totalImagesRequested)
       ? 'N/A'
       : Number(totalKudosCost / totalImagesRequested).toFixed(2)
+
+  if (restoreStatus === 'mask-error') {
+    return (
+      <main className={className}>
+        <PageTitle>Create a new image</PageTitle>
+        <p role="alert">
+          ArtBot could not restore the editable inpainting mask.
+        </p>
+        <Button
+          onClick={() => {
+            setInput({ maskData: null })
+            setRestoreStatus('ready')
+          }}
+        >
+          {input.source_mask
+            ? 'Use saved mask image'
+            : 'Use source image without a mask'}
+        </Button>
+      </main>
+    )
+  }
 
   return (
     <main className={className}>
@@ -451,6 +497,7 @@ const CreatePage = ({ className }: any) => {
 
           <ActionPanel
             ref={actionPanelRef}
+            disableSubmit={restoreStatus === 'loading'}
             errors={errors}
             resetInput={resetInput}
             handleSubmit={handleSubmit}
@@ -512,6 +559,7 @@ const CreatePage = ({ className }: any) => {
               </FlexRow>
 
               <ActionPanel
+                disableSubmit={restoreStatus === 'loading'}
                 errors={errors}
                 resetInput={resetInput}
                 handleSubmit={handleSubmit}
@@ -532,6 +580,7 @@ const CreatePage = ({ className }: any) => {
       <OptionsPanel setErrors={setErrors} />
 
       <ActionPanel
+        disableSubmit={restoreStatus === 'loading'}
         errors={errors}
         resetInput={resetInput}
         handleSubmit={handleSubmit}

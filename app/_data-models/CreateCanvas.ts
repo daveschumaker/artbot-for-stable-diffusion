@@ -1,6 +1,7 @@
 import { basePath } from 'BASE_PATH'
 import {
   Canvas,
+  StaticCanvas,
   Circle,
   Color,
   FabricImage,
@@ -596,34 +597,41 @@ class CreateCanvas {
     }
   }
 
-  static getMaskForInput(
+  static async getMaskForInput(
     maskLayer: any,
     height: number,
-    width: number
+    width: number,
+    signal?: AbortSignal
   ): Promise<string> {
-    return new Promise((resolve) => {
-      // No saved mask. Resolves with an empty mask.
-      if (!getCanvasStore().maskLayer) {
-        return resolve('')
-      }
+    signal?.throwIfAborted()
+    if (!maskLayer) return ''
+    const layer =
+      typeof maskLayer === 'string' ? JSON.parse(maskLayer) : maskLayer
+    if (!Array.isArray(layer?.objects))
+      throw new Error('Invalid saved mask layer')
 
-      let newMask = new Canvas(undefined, {
-        backgroundColor: 'black',
-        isDrawingMode: false
-      })
-
-      newMask.loadFromJSON(getCanvasStore().maskLayer).then(() => {
-        if (!newMask) {
-          return
-        }
-
-        newMask.setDimensions({ height: height, width: width })
-
-        resolve(
-          newMask.toDataURL({ format: 'webp', multiplier: 1 }).split(',')[1]
-        )
-      })
+    const mask = new StaticCanvas(undefined, {
+      backgroundColor: 'black',
+      renderOnAddRemove: false
     })
+    try {
+      await mask.loadFromJSON(
+        layer,
+        (_serialized, object, error) => {
+          // Fabric can skip an unreadable object and return a partial mask.
+          if (!object) throw error || new Error('Unreadable saved mask object')
+        },
+        { signal }
+      )
+      mask.setDimensions({ height, width })
+      const encoded = mask
+        .toDataURL({ format: 'webp', multiplier: 1 })
+        .split(',')[1]
+      if (!encoded) throw new Error('Could not export the saved mask')
+      return encoded
+    } finally {
+      await mask.dispose()
+    }
   }
 
   // TODO: Extrapolate a lot of this into static  methods that can be used anywhere.
