@@ -1,65 +1,47 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useInput } from '../InputProvider/context'
 import InpaintingCanvas from 'app/_data-models/InpaintingCanvas'
 import ToolBar from './Toolbar'
 import styles from './inpaintingEditor.module.css'
 import { getMaxValidCanvasWidth } from 'app/_utils/fabricUtils'
-import { getImageDimensions } from 'app/_utils/imageUtils'
+import { showErrorToast } from 'app/_utils/notificationUtils'
 
 function InpaintingEditor() {
   const { input, setInput } = useInput()
-  const canvas = useRef<HTMLCanvasElement | null>(null)
-  const [myCanvas, setMyCanvas] = useState<any>(null)
-  const [ref, setRef] = useState<any>()
-
-  const initCanvas = useCallback(async () => {
-    const canvas = new InpaintingCanvas({
-      setInput
-    })
-
-    if (input.source_image) {
-      getImageDimensions('source', input.source_image)
-      await canvas.importImage(input.source_image)
-    }
-
-    if (input.source_mask) {
-      getImageDimensions('mask', input.source_mask)
-      canvas.importMask(input.source_mask)
-    }
-
-    canvas.enableDrawing()
-
-    setRef(canvas)
-    setMyCanvas(canvas)
-  }, [input.source_image, input.source_mask, setInput])
+  // Painting updates the form's mask. Import its saved pixels once when the editor opens.
+  const [initial] = useState(() => ({
+    image: input.source_image,
+    mask: input.source_mask
+  }))
+  const [canvas, setCanvas] = useState<InpaintingCanvas | null>(null)
 
   useEffect(() => {
-    if (!myCanvas) {
-      initCanvas()
+    const controller = new AbortController()
+    const { signal } = controller
+    const editor = new InpaintingCanvas({ setInput, signal })
+    async function open() {
+      await editor.importImage(initial.image)
+      if (signal.aborted) return
+      if (initial.mask) await editor.importMask(initial.mask)
+      if (signal.aborted) return
+      editor.enableDrawing()
+      setCanvas(editor)
     }
 
-    return () => {
-      if (myCanvas) {
-        myCanvas?.unload()
-      }
-
-      if (canvas.current) {
-        ;(canvas.current as any)?.dispose()
-        canvas.current = null
-        return
-      }
-    }
-  }, [initCanvas, myCanvas])
+    open().catch(() => {
+      if (!signal.aborted)
+        showErrorToast({
+          message: 'ArtBot could not open the inpainting image or mask.'
+        })
+    })
+    return () => controller.abort()
+  }, [initial, setInput])
 
   const maxCanvasWidth = getMaxValidCanvasWidth()
 
   return (
     <div>
-      <ToolBar
-        canvas={ref}
-        // handleNewCanvas={() => {}}
-        // handleRemoveClick={handleRemoveClick}
-      />
+      <ToolBar canvas={canvas} />
       <div
         className="w-full"
         id="canvas-wrapper"

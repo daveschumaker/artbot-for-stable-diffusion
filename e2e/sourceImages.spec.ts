@@ -198,6 +198,61 @@ const reloadCreatePage = async (page: Page) => {
   await page.waitForTimeout(1000)
 }
 
+test('only the open inpainting editor exports a mask after a stroke', async ({
+  page
+}) => {
+  const horde = await mockBackend(page)
+  await openImg2Img(page)
+  await upload(page)
+  await page.getByRole('button', { name: 'Use Inpaint' }).click()
+  const mask = page.locator('#canvas_mask')
+  const ready = () => expect(mask).toHaveJSProperty('width', 256)
+  await ready()
+  await page.evaluate(() => {
+    const encode = HTMLCanvasElement.prototype.toDataURL
+    ;(window as any).maskExports = 0
+    HTMLCanvasElement.prototype.toDataURL = function (type, quality) {
+      if (!this.isConnected && this.width === 256 && type === 'image/png') {
+        ;(window as any).maskExports++
+      }
+      return encode.call(this, type, quality)
+    }
+  })
+  const exports = () => page.evaluate(() => (window as any).maskExports)
+  for (let i = 0; i < 2; i++) {
+    await page.getByText('Image-to-image', { exact: true }).last().click()
+    await expect(mask).toHaveCount(0)
+    await page.getByText('Inpainting', { exact: true }).last().click()
+    await ready()
+  }
+  await page.getByPlaceholder('Describe your image').click()
+  await mask.click()
+  expect(await exports()).toBe(0)
+  await drawMask(page)
+  expect(await exports()).toBe(1)
+  const centerAlpha = () =>
+    mask.evaluate(
+      (node: HTMLCanvasElement) =>
+        node.getContext('2d')!.getImageData(128, 128, 1, 1).data[3]
+    )
+  await page.locator('.tabler-icon-arrow-back-up').click()
+  await expect.poll(centerAlpha).toBe(0)
+  expect(await exports()).toBe(2)
+  await page.locator('.tabler-icon-arrow-forward-up').click()
+  await expect.poll(centerAlpha).toBe(255)
+  expect(await exports()).toBe(3)
+  await submit(page)
+  const request = await expectSubmission(horde)
+  expect(request.source_processing).toBe('inpainting')
+  const { data, info } = await decode(request.source_mask)
+    .greyscale()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  expect([info.width, info.height]).toEqual([256, 256])
+  expect(data[(128 * info.width + 128) * info.channels]).toBe(255)
+  expect(data[(32 * info.width + 32) * info.channels]).toBe(0)
+})
+
 test('saved img2img input is unchanged when the create page loads', async ({
   page
 }) => {
