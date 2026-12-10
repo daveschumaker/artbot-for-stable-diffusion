@@ -308,6 +308,112 @@ test('interrogating an upload shows its caption', async ({ page }) => {
 })
 
 test.describe('actions on a saved image', () => {
+  const reuseSettings = async (
+    page: Page,
+    maskData: unknown,
+    sourceMask = ''
+  ) => {
+    await seedSavedImage(page, {
+      ...savedImage,
+      source_image: savedImage.base64String,
+      source_mask: sourceMask,
+      maskData
+    })
+    await page
+      .locator('.szh-menu-button')
+      .filter({ has: page.locator('.tabler-icon-copy') })
+      .click()
+    await page
+      .getByRole('menuitem', { name: 'Use all settings from this image' })
+      .click()
+    await page.waitForURL(/\/create\?edit=true/)
+  }
+
+  test('reused settings render the saved Fabric mask into the outgoing request', async ({
+    page
+  }) => {
+    const horde = await mockBackend(page)
+    await reuseSettings(
+      page,
+      JSON.stringify({
+        background: 'black',
+        objects: [
+          {
+            type: 'Rect',
+            left: 0,
+            top: 0,
+            width: 64,
+            height: 128,
+            fill: 'white'
+          }
+        ]
+      })
+    )
+    await page.getByTitle('Create new image').first().click()
+    const request = await expectSubmission(horde)
+    expect(request.source_image).toBe(savedImage.base64String)
+    expect(request.source_processing).toBe('inpainting')
+    const { data, info } = await decode(request.source_mask)
+      .greyscale()
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    expect([info.width, info.height]).toEqual([128, 128])
+    expect(data[64 * info.width + 32]).toBeGreaterThan(240)
+    expect(data[64 * info.width + 96]).toBeLessThan(15)
+  })
+
+  test('reused settings without a mask submit a plain img2img request', async ({
+    page
+  }) => {
+    const horde = await mockBackend(page)
+    await reuseSettings(page, null)
+    await page.getByTitle('Create new image').first().click()
+    const request = await expectSubmission(horde)
+    expect(request.source_image).toBe(savedImage.base64String)
+    expect(request.source_processing).toBe('img2img')
+    expect(request.source_mask).toBeUndefined()
+  })
+
+  for (const hasRaster of [false, true]) {
+    test(`a corrupt editable mask needs explicit recovery (saved raster: ${hasRaster})`, async ({
+      page
+    }) => {
+      const errors = trackPageErrors(page)
+      const horde = await mockBackend(page)
+      const raster = hasRaster
+        ? (await createTestImage('webp', 128, 128)).toString('base64')
+        : ''
+      await reuseSettings(
+        page,
+        { objects: [{ type: 'UnknownMaskObject' }] },
+        raster
+      )
+      await expect(
+        page
+          .getByRole('alert')
+          .filter({ hasText: 'could not restore the editable inpainting mask' })
+      ).toBeVisible()
+      await page.keyboard.press('Control+Enter')
+      await expect(page.getByTitle('Create new image')).toHaveCount(0)
+      expect(horde.submissions).toHaveLength(0)
+      await page
+        .getByRole('button', {
+          name: hasRaster
+            ? 'Use saved mask image'
+            : 'Use source image without a mask'
+        })
+        .click()
+      await page.getByTitle('Create new image').first().click()
+      const request = await expectSubmission(horde)
+      expect(request.source_image).toBe(savedImage.base64String)
+      expect(request.source_processing).toBe(
+        hasRaster ? 'inpainting' : 'img2img'
+      )
+      expect(request.source_mask).toBe(hasRaster ? raster : undefined)
+      expect(errors).toEqual([])
+    })
+  }
+
   test('reroll requests the same image again', async ({ page }) => {
     const horde = await mockBackend(page)
     await seedSavedImage(page)

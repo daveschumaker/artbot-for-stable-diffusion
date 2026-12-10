@@ -14,6 +14,29 @@ import {
 import Samplers from 'app/_data-models/Samplers'
 import CreateImageRequest from 'app/_data-models/CreateImageRequest'
 import { createImageJob } from 'app/_utils/V2/createImageJob'
+import type DefaultPromptInput from 'app/_data-models/DefaultPromptInput'
+
+export const restoreCanvasLayers = ({
+  canvasData,
+  maskData
+}: Pick<DefaultPromptInput, 'canvasData' | 'maskData'>) => {
+  storeCanvas('drawLayer', canvasData)
+  storeCanvas('maskLayer', maskData)
+  cloneFromImage(canvasData)
+}
+
+export const renderSavedMask = async (
+  {
+    maskData,
+    height,
+    width
+  }: Pick<DefaultPromptInput, 'maskData' | 'height' | 'width'>,
+  signal?: AbortSignal
+) => {
+  if (!maskData) return ''
+  const CreateCanvas = (await import('app/_data-models/CreateCanvas')).default
+  return CreateCanvas.getMaskForInput(maskData, height, width, signal)
+}
 
 export const interrogateImage = (imageDetails: any) => {
   setImageForInterrogation(imageDetails)
@@ -39,24 +62,10 @@ export const uploadInpaint = async (imageDetails: any, options: any = {}) => {
     useSourceMask = false
   } = options
 
-  if (clone) {
-    storeCanvas('drawLayer', imageDetails.canvasData)
-    storeCanvas('maskLayer', imageDetails.maskData)
-    cloneFromImage(imageDetails.canvasData)
-  }
-
-  let sourceMaskToUse: string = ''
-  if (useSourceMask) {
-    // TODO: Importing this causes Fabric to be built as part of
-    // app chunk, doubling size of initial JS library. Find a way to split this out.
-    const CreateCanvas = (await import('app/_data-models/CreateCanvas')).default
-
-    sourceMaskToUse = await CreateCanvas.getMaskForInput(
-      imageDetails.maskData,
-      imageDetails.height,
-      imageDetails.width
-    )
-  }
+  const sourceMaskToUse = useSourceMask
+    ? imageDetails.source_mask || (await renderSavedMask(imageDetails))
+    : ''
+  if (clone) restoreCanvasLayers(imageDetails)
 
   if (onlyWithMask && !sourceMaskToUse) {
     return

@@ -3,6 +3,7 @@ import clsx from 'clsx'
 import { useRouter } from 'next/navigation'
 import { useEffect, useRef } from 'react'
 import { uploadInpaint } from 'app/_controllers/imageDetailsCommon'
+import { showErrorToast } from 'app/_utils/notificationUtils'
 import useComponentState from 'app/_hooks/useComponentState'
 import { useWindowSize } from 'app/_hooks/useWindowSize'
 import { SourceProcessing } from 'app/_utils/promptUtils'
@@ -178,13 +179,19 @@ const Img2ImgModal = ({
           </Button>
           {source_mask && (
             <Button
-              onClick={() => {
-                uploadInpaint(imageDetails, {
-                  clone: true,
-                  useSourceImg: true,
-                  useSourceMask: true
-                })
-                router.push(`/create?panel=inpainting&edit=true`)
+              onClick={async () => {
+                try {
+                  await uploadInpaint(imageDetails, {
+                    clone: true,
+                    useSourceImg: true,
+                    useSourceMask: true
+                  })
+                  router.push(`/create?panel=inpainting&edit=true`)
+                } catch {
+                  showErrorToast({
+                    message: 'ArtBot could not restore this saved mask.'
+                  })
+                }
               }}
               size="small"
               width={isMobile ? '100%' : ''}
