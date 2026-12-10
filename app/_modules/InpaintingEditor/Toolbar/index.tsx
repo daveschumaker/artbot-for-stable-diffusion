@@ -72,7 +72,7 @@ const ToolBarButton = ({ active, btnType, onClick, children }: any) => {
   )
 }
 
-const ToolBar = ({ canvas }: { canvas: InpaintingCanvas }) => {
+const ToolBar = ({ canvas }: { canvas: InpaintingCanvas | null }) => {
   const { input, setInput } = useInput()
   const [, setLocked] = useLockedBody(false)
 
@@ -182,10 +182,10 @@ const ToolBar = ({ canvas }: { canvas: InpaintingCanvas }) => {
             <IconTrash stroke="black" />
           </ToolBarButton>
         </div>
-        {showSettingMenu && (
+        {showSettingMenu && canvas && (
           <SettingMenu
-            handleClearMask={canvas?.clearMaskCanvas}
-            handleDownloadClick={canvas?.saveToDisk}
+            handleClearMask={canvas.clearMaskCanvas}
+            handleDownloadClick={canvas.saveToDisk}
             setShowOutpaintToolbar={setShowOutpaintToolbar}
             setShowSettingMenu={setShowSettingMenu}
             showOutpaintToolbar={showOutpaintToolbar}

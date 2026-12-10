@@ -1,5 +1,6 @@
 import { basePath } from 'BASE_PATH'
 interface InpaintingCanvasOptions {
+  signal: AbortSignal
   setInput: (data: Partial<DefaultPromptInput>) => void
 }
 
@@ -13,6 +14,7 @@ import DefaultPromptInput from './DefaultPromptInput'
 import { inferMimeTypeFromBase64 } from 'app/_utils/imageUtils'
 
 class InpaintingCanvas {
+  private readonly signal: AbortSignal
   setInput: (data: Partial<DefaultPromptInput>) => void
   private undoStack: string[] = []
   private redoStack: string[] = []
@@ -29,6 +31,7 @@ class InpaintingCanvas {
   private originalHeight: number
 
   constructor(options: InpaintingCanvasOptions) {
+    this.signal = options.signal
     // Create the image and mask canvases
     this.imageCanvas = document.getElementById('canvas_v2') as HTMLCanvasElement
     if (!this.imageCanvas) {
@@ -150,124 +153,67 @@ class InpaintingCanvas {
   }
 
   enableDrawing(): void {
-    let isDrawing = false
-    let lastPoint: Point | null = null
+    const canvas = this.maskCanvas
+    let pointerId: number | null = null
+    let lastPoint: Point
+    let painted = false
 
-    const getRelativePosition = (
-      clientX: number,
-      clientY: number,
-      canvas: HTMLCanvasElement
-    ): Point => {
+    const position = (event: PointerEvent): Point => {
       const rect = canvas.getBoundingClientRect()
-      const scaleX = canvas.width / rect.width
-      const scaleY = canvas.height / rect.height
       return {
-        x: (clientX - rect.left) * scaleX,
-        y: (clientY - rect.top) * scaleY
+        x: ((event.clientX - rect.left) * canvas.width) / rect.width,
+        y: ((event.clientY - rect.top) * canvas.height) / rect.height
       }
     }
 
-    const startDrawing = () => {
-      this.undoStack.push(this.captureCanvasState())
-      this.maskCtx.beginPath()
-      isDrawing = true
-      lastPoint = null
-    }
+    const options = { signal: this.signal }
+    canvas.addEventListener(
+      'pointerdown',
+      (event) => {
+        if (pointerId !== null || !event.isPrimary || event.button !== 0) return
+        canvas.setPointerCapture(event.pointerId)
+        pointerId = event.pointerId
+        lastPoint = position(event)
+        painted = false
+      },
+      options
+    )
 
-    const stopDrawing = () => {
-      isDrawing = false
-      this.maskCtx.closePath()
-      lastPoint = null
+    canvas.addEventListener(
+      'pointermove',
+      (event) => {
+        if (event.pointerId !== pointerId) return
+        const point = position(event)
+        if (lastPoint.x === point.x && lastPoint.y === point.y) return
+        if (!painted) this.undoStack.push(this.captureCanvasState())
 
+        const ctx = this.maskCtx
+        ctx.globalCompositeOperation = this.isEraseMode
+          ? 'destination-out'
+          : 'source-over'
+        ctx.strokeStyle = 'white'
+        ctx.lineWidth = this.brushSize
+        ctx.lineCap = 'round'
+        ctx.beginPath()
+        ctx.moveTo(lastPoint.x, lastPoint.y)
+        ctx.lineTo(point.x, point.y)
+        ctx.stroke()
+        lastPoint = point
+        painted = true
+      },
+      options
+    )
+
+    const finish = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return
+      pointerId = null
+      if (!painted) return
       this.redoStack = []
-
-      const base64string = this.exportMaskToBase64()
-      this.setInput({
-        source_mask: base64string
-      })
+      this.setInput({ source_mask: this.exportMaskToBase64() })
     }
-
-    const draw = (clientX: number, clientY: number) => {
-      const position = getRelativePosition(clientX, clientY, this.maskCanvas)
-
-      if (isDrawing) {
-        if (this.isEraseMode) {
-          this.maskCtx.globalCompositeOperation = 'destination-out'
-          this.maskCtx.fillStyle = 'rgba(0, 0, 0, 1)'
-        } else {
-          this.maskCtx.globalCompositeOperation = 'source-over'
-          this.maskCtx.fillStyle = 'rgba(255, 255, 255, 1)'
-        }
-
-        this.maskCtx.lineWidth = this.brushSize
-        this.maskCtx.lineJoin = 'round' // This ensures the join between line segments is round.
-        this.maskCtx.lineCap = 'round' // This ensures the end of the line segment is round.
-
-        if (lastPoint) {
-          const distance = Math.sqrt(
-            (position.x - lastPoint.x) ** 2 + (position.y - lastPoint.y) ** 2
-          )
-          const angle = Math.atan2(
-            position.y - lastPoint.y,
-            position.x - lastPoint.x
-          )
-
-          for (let i = 0; i < distance; i += 1) {
-            const x = lastPoint.x + i * Math.cos(angle)
-            const y = lastPoint.y + i * Math.sin(angle)
-            this.maskCtx.beginPath()
-            this.maskCtx.arc(x, y, this.brushSize / 2, 0, Math.PI * 2, true)
-            this.maskCtx.closePath()
-            this.maskCtx.fill()
-          }
-        }
-
-        lastPoint = position
-      }
-    }
-
-    // Mouse events
-    this.maskCanvas.addEventListener('mousedown', () => {
-      startDrawing()
-    })
-
-    this.maskCanvas.addEventListener('mousemove', (event: MouseEvent) => {
-      draw(event.clientX, event.clientY)
-    })
-
-    // Touch events
-    this.maskCanvas.addEventListener('touchstart', (event: TouchEvent) => {
-      event.preventDefault()
-      startDrawing()
-    })
-
-    this.maskCanvas.addEventListener('touchmove', (event: TouchEvent) => {
-      event.preventDefault()
-      if (isDrawing) {
-        const touch = event.touches[0]
-        draw(touch.clientX, touch.clientY)
-      }
-    })
-
-    // End events
-    // Attach global events to window
-    window.addEventListener('mouseup', () => {
-      stopDrawing()
-    })
-
-    window.addEventListener('touchend', () => {
-      stopDrawing()
-    })
-    window.addEventListener('touchleave' as any, () => {
-      stopDrawing()
-    })
-
-    window.addEventListener('mouseleave', () => {
-      stopDrawing()
-    })
-    window.addEventListener('touchcancel', () => {
-      stopDrawing()
-    })
+    canvas.addEventListener('pointerup', finish, options)
+    canvas.addEventListener('pointercancel', finish, options)
+    canvas.addEventListener('lostpointercapture', finish, options)
   }
 
   expandCanvas(
@@ -501,83 +447,35 @@ class InpaintingCanvas {
     return `rgb(${colors[0]},${colors[1]},${colors[2]})`
   }
 
-  importImage(source_image: string): Promise<void> {
-    return new Promise((resolve, reject) => {
-      try {
-        const fullDataString = `data:${inferMimeTypeFromBase64(
-          source_image
-        )};base64,${source_image}`
+  async importImage(source: string) {
+    const image = new Image()
+    image.src = `data:${inferMimeTypeFromBase64(source)};base64,${source}`
+    await image.decode()
+    if (this.signal.aborted) return
 
-        const img = new Image()
-        img.onload = () => {
-          // Store original dimensions
-          this.originalWidth = img.width
-          this.originalHeight = img.height
-
-          let width = img.width
-          let height = img.height
-
-          // Check if the image width is greater than 3072px
-          if (width > 3072) {
-            // Calculate the new height proportionally
-            const ratio = height / width
-            width = 3072
-            height = width * ratio
-          }
-
-          // Resize and draw on both canvases
-          this.imageCanvas.width = width
-          this.imageCanvas.height = height
-
-          this.maskCanvas.width = width
-          this.maskCanvas.height = height
-
-          this.imageCtx.drawImage(img, 0, 0, width, height)
-
-          // Once everything is done, resolve the promise
-          resolve()
-        }
-        img.onerror = reject // Reject the promise on an error
-        img.src = fullDataString
-      } catch (e) {
-        console.log(`Error:`, e)
-        reject(e) // Reject the promise if an exception occurs
-      }
-    })
+    this.originalWidth = image.width
+    this.originalHeight = image.height
+    const width = Math.min(image.width, 3072)
+    const height = width * (image.height / image.width)
+    this.imageCanvas.width = this.maskCanvas.width = width
+    this.imageCanvas.height = this.maskCanvas.height = height
+    this.imageCtx.drawImage(image, 0, 0, width, height)
   }
 
-  importMask(base64String: string): void {
-    try {
-      const fullDataString = `data:${inferMimeTypeFromBase64(
-        base64String
-      )};base64,${base64String}`
+  async importMask(source: string) {
+    const image = new Image()
+    image.src = `data:${inferMimeTypeFromBase64(source)};base64,${source}`
+    await image.decode()
+    if (this.signal.aborted) return
 
-      const img = new Image()
-      img.onload = async () => {
-        let width = this.imageCanvas.width
-        let height = this.imageCanvas.height
-
-        // Check if the image width is greater than 3072px
-        if (width > 3072) {
-          // Calculate the new height proportionally
-          const ratio = height / width
-          width = 3072
-          height = width * ratio
-        }
-
-        this.maskCanvas.width = width
-        this.maskCanvas.height = height
-
-        this.maskCtx.drawImage(img, 0, 0, width, height)
-      }
-      img.src = fullDataString
-
-      this.setInput({
-        source_processing: SourceProcessing.InPainting
-      })
-    } catch (e) {
-      console.log(`Error:`, e)
-    }
+    this.maskCtx.drawImage(
+      image,
+      0,
+      0,
+      this.maskCanvas.width,
+      this.maskCanvas.height
+    )
+    this.setInput({ source_processing: SourceProcessing.InPainting })
   }
 
   setBrushSize(size: number): void {
@@ -614,17 +512,7 @@ class InpaintingCanvas {
     const nextState = this.redoStack.pop()
     this.undoStack.push(this.captureCanvasState()) // Save current state before redoing
 
-    const img = new Image()
-    img.onload = () => {
-      this.maskCtx.clearRect(
-        0,
-        0,
-        this.maskCanvas.width,
-        this.maskCanvas.height
-      )
-      this.maskCtx.drawImage(img, 0, 0)
-    }
-    img.src = nextState!
+    this.restoreHistory(nextState!)
   }
 
   saveToDisk = async () => {
@@ -655,8 +543,14 @@ class InpaintingCanvas {
     const lastState = this.undoStack.pop()
     this.redoStack.push(this.captureCanvasState()) // Save current state before undoing
 
+    this.restoreHistory(lastState!)
+  }
+
+  private restoreHistory(state: string) {
     const img = new Image()
     img.onload = () => {
+      if (this.signal.aborted) return
+      this.maskCtx.globalCompositeOperation = 'source-over'
       this.maskCtx.clearRect(
         0,
         0,
@@ -664,12 +558,9 @@ class InpaintingCanvas {
         this.maskCanvas.height
       )
       this.maskCtx.drawImage(img, 0, 0)
+      this.setInput({ source_mask: this.exportMaskToBase64() })
     }
-    img.src = lastState!
-  }
-
-  unload() {
-    // this.disableDrawing()
+    img.src = state
   }
 }
 
