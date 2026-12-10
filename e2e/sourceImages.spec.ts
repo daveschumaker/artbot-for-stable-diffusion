@@ -326,7 +326,7 @@ test.describe('actions on a saved image', () => {
     await page
       .getByRole('menuitem', { name: 'Use all settings from this image' })
       .click()
-    await expect(page).toHaveURL(/\/create\?edit=true/)
+    await page.waitForURL(/\/create\?edit=true/)
   }
 
   test('reused settings render the saved Fabric mask into the outgoing request', async ({

@@ -114,15 +114,12 @@ const CreatePage = ({ className }: any) => {
   }
 
   useEffect(() => {
-    const keyDownListener = (event: KeyboardEvent) => handleEnterKeyPress(event)
-    document.addEventListener('keydown', keyDownListener)
+    document.addEventListener('keydown', handleEnterKeyPress)
 
     return () => {
-      document.removeEventListener('keydown', keyDownListener)
+      document.removeEventListener('keydown', handleEnterKeyPress)
     }
-    // Input needs to be here to properly capture changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [input])
+  }, [handleEnterKeyPress])
 
   // Various input validation stuff.
   useEffect(() => {
