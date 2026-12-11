@@ -334,6 +334,29 @@ describe('batched image requests', () => {
       expect(allCached().every((job) => job.batchSize === undefined)).toBe(true)
     })
 
+    it('submits the independently selected model and sampler for each image', async () => {
+      jest
+        .spyOn(app.CreateImageRequest, 'getRandomModel')
+        .mockReturnValueOnce('Model A')
+        .mockReturnValueOnce('Model B')
+      jest
+        .spyOn(app.CreateImageRequest, 'getRandomSampler')
+        .mockReturnValueOnce('k_euler')
+        .mockReturnValueOnce('k_heun')
+      await queue({ numImages: 2, models: ['random'], sampler: 'random' })
+      await submitAll()
+      expect(
+        horde.submissions.map(({ models, params }) => [
+          models,
+          params.sampler_name,
+          params.n
+        ])
+      ).toEqual([
+        [['Model A'], 'k_euler', 1],
+        [['Model B'], 'k_heun', 1]
+      ])
+    })
+
     it('uses one request per image when batching is off', async () => {
       app.AppSettings.set('batchImageRequests', false)
       await queue({ numImages: 3 })
@@ -452,6 +475,26 @@ describe('batched image requests', () => {
       await submission
       expect(horde.deletes).toEqual(['horde-1'])
       expect(await app.dexie.pending.count()).toBe(0)
+    })
+
+    it('honors a cancellation from a stale waiting card when the POST is rate limited', async () => {
+      await queue({ numImages: 2 })
+      const waiting = allCached()[0]
+      let rejectPost!: () => void
+      horde.fetch.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            rejectPost = () => resolve(response(429, {}))
+          })
+      )
+      const submission = submitAll()
+      await waitFor(() => expect(rejectPost).toBeDefined())
+      await app.batchJobs.cancelPendingJob(waiting)
+      rejectPost()
+      await submission
+      expect(allCached()).toEqual([])
+      expect(await app.dexie.pending.count()).toBe(0)
+      expect(horde.submissions).toEqual([])
     })
 
     it('stale poll cannot strand images returned from DELETE', async () => {
