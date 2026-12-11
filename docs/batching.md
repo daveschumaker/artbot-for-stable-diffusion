@@ -20,12 +20,24 @@ request per image.
   request could only make that pick once.
 
 A fixed seed stays as it is. The Horde gives every image of the request that
-seed (`waiting_prompt.py`, `get_job_payload`), which is what separate requests
-did. `seed_variation` is not sent.
+seed, which is what separate requests did (checked against the real Horde:
+`n = 2`, seed 777, both images report 777). `seed_variation` is not sent.
+
+With a random seed, the images are distinct but **their reported seeds repeat**:
+a worker that takes several images of a request generates them as one batch
+and reports one seed for all of them (real `n = 4` run: seeds
+`A, A, B, B`, four different images). So the seed stored on a batched image
+identifies its worker batch, and rerunning that seed alone may not reproduce
+that exact image. Rows from single-image requests are unaffected.
 
 Kudos scale with `n` (dry runs, 512×512, 20 steps: 8 for one image, 30 for
 four, 146 for twenty), so the existing per-image estimate still applies. It
 slightly overstates a batch.
+
+`/status` reports `kudos` as the running total for the images finished so far.
+Each newly saved image gets an equal share of the kudos not yet attributed
+(`batchKudosAssigned` on the request row), so the saved values add up to the
+Horde's total however the images arrive.
 
 ## Data
 
@@ -86,6 +98,12 @@ single-image request, so the pending page shows one card per image.
 - `e2e/batchRequests.spec.ts`: the setting, a five-image batch arriving in
   two parts, reload mid-batch, 45 images, two tabs, cancel, deleting one
   image, batching off.
+- Real AI Horde runs through the built app in a fresh browser (SDXL 1024×1024,
+  about 47 kudos per image): 1 image through the batch path, `n = 3`, `n = 2`
+  with a fixed seed, 21 images (sent as 20 + 1), and a 12-image request
+  cancelled part-way. All images downloaded, decoded and saved under their own
+  ids, with one POST per request, no duplicate submissions, and the
+  cancellation keeping the images that had finished.
 - Sealed production profiles, through `scripts/upgrade-comparison/compare.mjs`
   with `--batching` (see [upgrade regression](upgrade-regression.md)). The
   fake Horde in `horde.mjs` returns `n` images per request.

@@ -100,7 +100,8 @@ const createFakeHorde = () => {
         wait_time: done ? 0 : 20,
         queue_position: 0,
         is_possible: true,
-        kudos: 10 * request.n,
+        // Like the real Horde: the running total for images finished so far.
+        kudos: 10 * finished,
         generations: request.generations
       }
     },
@@ -503,6 +504,18 @@ describe('batched image requests', () => {
         'horde-1-img-3'
       ])
       expect(app.cache.getPendingJob('horde-1')).toBeUndefined()
+    })
+
+    it('splits the running kudos total across images however they arrive', async () => {
+      await submitBatch(4)
+      horde.finish('horde-1', 1)
+      await poll()
+      horde.finish('horde-1', 3)
+      await poll()
+
+      const kudos = (await savedImages()).map((image: any) => image.kudos)
+      expect(kudos).toEqual([10, 10, 10, 10])
+      expect(kudos.reduce((sum: number, k: number) => sum + k, 0)).toBe(40)
     })
 
     it('does not bring back a card the user dismissed mid-batch', async () => {
