@@ -10,6 +10,7 @@ interface CheckResponse {
   done?: boolean
   faulted?: boolean
   wait_time?: number
+  is_possible?: boolean
   queue_position?: number
   jobId: string
 }
@@ -26,10 +27,11 @@ const hacky404JobCheck: HackyJobCheck = {}
 // NOTE TO SELF: DO NOT MEMOIZE THIS API CALL. BAD THINGS HAPPEN.
 // e.g., queuing up 1,000 image requests at once. FUN!
 export const checkImageStatus = async (
-  jobId: string
+  jobId: string,
+  { cacheNotFound = true } = {}
 ): Promise<CheckResponse> => {
   try {
-    if (hacky404JobCheck[jobId]) {
+    if (cacheNotFound && hacky404JobCheck[jobId]) {
       return {
         success: false,
         status: 'NOT_FOUND',
@@ -51,7 +53,7 @@ export const checkImageStatus = async (
 
     const statusCode = res.status
     if (statusCode === 404) {
-      hacky404JobCheck[jobId] = true
+      if (cacheNotFound) hacky404JobCheck[jobId] = true
 
       return {
         success: false,

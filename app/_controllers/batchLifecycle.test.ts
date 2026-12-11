@@ -159,7 +159,9 @@ const stubBrowserImageHelpers = () => {
   jest
     .spyOn(imageUtils, 'generateBase64Thumbnail')
     .mockImplementation(async () => 'THUMBNAIL')
-  jest.spyOn(imageUtils, 'isBase64UrlImage').mockImplementation(async () => true)
+  jest
+    .spyOn(imageUtils, 'isBase64UrlImage')
+    .mockImplementation(async () => true)
   jest
     .spyOn(helperUtils, 'blobToBase64')
     .mockImplementation(async () => 'data:image/webp;base64,RAW')
@@ -441,9 +443,7 @@ describe('batched image requests', () => {
       await poll()
 
       expect(app.cache.getPendingJob('horde-1')).toBeUndefined()
-      const done = allCached().filter(
-        (job) => job.jobStatus === JobStatus.Done
-      )
+      const done = allCached().filter((job) => job.jobStatus === JobStatus.Done)
       expect(done.map((job) => job.jobId).sort()).toEqual([
         'horde-1-img-0',
         'horde-1-img-1',
@@ -687,12 +687,14 @@ describe('batched image requests', () => {
       horde.finishAll('horde-1')
       await app.dexie.completed.add({
         jobId: 'horde-1-img-0',
+        kudos: 10,
         timestamp: Date.now()
       })
 
       await poll()
 
       const saved = await savedImages()
+      expect(saved.map((image: any) => image.kudos)).toEqual([10, 10])
       expect(saved.map((image: any) => image.jobId)).toEqual([
         'horde-1-img-0',
         'horde-1-img-1'
@@ -738,6 +740,17 @@ describe('batched image requests', () => {
       expect(horde.submissions).toHaveLength(1)
     })
 
+    it('recovers after the first post-submission check returns 404', async () => {
+      const fetch = horde.fetch.getMockImplementation()!
+      horde.fetch.mockImplementationOnce(fetch)
+      horde.fetch.mockResolvedValueOnce(response(404))
+      await submitBatch(2)
+      horde.finishAll('horde-1')
+      await poll()
+      expect(await savedImages()).toHaveLength(2)
+      expect(horde.submissions).toHaveLength(1)
+    })
+
     it('waits a minute before failing a request the Horde does not know', async () => {
       await submitBatch(2)
       horde.requests.get('horde-1')!.gone = true
@@ -768,6 +781,40 @@ describe('batched image requests', () => {
         jobStatus: JobStatus.Error,
         batchSize: 2
       })
+    })
+
+    it('keeps a queued batch when bulk cancellation fails and collects it on retry', async () => {
+      await submitBatch(3)
+      const job = app.cache.getPendingJob('horde-1')
+      app.cache.updatePendingJobV2({ ...job, jobStatus: JobStatus.Queued })
+      await queue({ numImages: 1 })
+      horde.finish('horde-1', 1)
+      horde.fetch.mockResolvedValueOnce(response(503))
+      await app.database.deleteAllPendingJobs()
+      expect(allCached().map((row) => row.jobId)).toEqual(['horde-1'])
+      expect(await app.dexie.pending.count()).toBe(1)
+      await app.database.deleteAllPendingJobs()
+      expect(horde.deletes).toEqual(['horde-1'])
+      expect(await savedImages()).toHaveLength(1)
+    })
+
+    it('resumes a cancelled batch from the stored DELETE response after quota recovery', async () => {
+      await submitBatch(3)
+      horde.finish('horde-1', 2)
+      jest
+        .spyOn(app.dexie.completed, 'put')
+        .mockRejectedValueOnce(
+          new DOMException('Storage full', 'QuotaExceededError')
+        )
+      await app.batchJobs.cancelPendingJob(app.cache.getPendingJob('horde-1'))
+      await app.cache.deletePendingJobs()
+      await app.cache.initLoadPendingJobsFromDb()
+      horde.requests.get('horde-1')!.gone = true
+      app.appStore.setStorageQuotaLimit(false)
+      await poll()
+      expect(await savedImages()).toHaveLength(2)
+      expect(horde.deletes).toEqual(['horde-1'])
+      expect(app.cache.getPendingJob('horde-1')).toBeUndefined()
     })
 
     it('saves finished images when a batch is cancelled', async () => {

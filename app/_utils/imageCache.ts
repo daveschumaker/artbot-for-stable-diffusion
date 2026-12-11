@@ -157,6 +157,11 @@ const submitJob = async (imageParams: CreateImageJob) => {
 
       updatePendingJobV2(imageParams)
 
+      if (isBatchRequest(imageParams)) {
+        await checkBatchJob(imageParams)
+        return { success: true }
+      }
+
       const jobDetailsFromApi = (await checkImageJob(jobId)) || {}
 
       if (typeof jobDetailsFromApi?.success === 'undefined') {

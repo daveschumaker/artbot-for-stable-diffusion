@@ -19,8 +19,6 @@ export default function ClearJobs({ filter, size }: any) {
       await deleteDoneFromPending()
     } else if (filter === 'pending') {
       await deleteAllPendingJobs()
-      deletePendingJobs(JobStatus.Waiting)
-      deletePendingJobs(JobStatus.Queued)
     } else if (filter === 'error') {
       deletePendingJobs(JobStatus.Error)
       await deleteAllPendingErrors()

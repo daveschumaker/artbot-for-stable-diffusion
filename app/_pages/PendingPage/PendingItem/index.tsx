@@ -64,7 +64,7 @@ const PendingItem = memo(
         context: '/pages/pending'
       })
 
-      await cancelPendingJob(jobDetails)
+      await cancelPendingJob(jobDetails, true)
     }
 
     const handleEditClick = async () => {
@@ -404,6 +404,9 @@ function arePropsEqual(oldProps: any = {}, newProps: any = {}) {
   return (
     oldJobDetails.jobId === newJobDetails.jobId &&
     oldJobDetails.jobStatus === newJobDetails.jobStatus &&
+    oldJobDetails.batchSize === newJobDetails.batchSize &&
+    oldJobDetails.batchSavedIds?.length ===
+      newJobDetails.batchSavedIds?.length &&
     oldJobDetails.ratingSubmitted === newJobDetails.ratingSubmitted &&
     oldJobDetails.wait_time === newJobDetails.wait_time &&
     oldJobDetails.initWaitTime === newJobDetails.initWaitTime

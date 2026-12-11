@@ -162,22 +162,23 @@ test('requests several images as one batch and saves each image', async ({
   await expect.poll(() => horde.submissions.length).toBe(1)
   expect(horde.submissions[0].params.n).toBe(5)
 
+  await page.getByRole('link', { name: 'Pending', exact: true }).first().click()
+  await expect(page.getByText('Images: 5 (0 saved)', { exact: false }).first()).toBeVisible()
+
   // Images arrive while the rest are still running.
   horde.finish('batch-1', 2)
   await expect
     .poll(() => completedIds(page), { timeout: 30000 })
     .toEqual(['batch-1-img-0', 'batch-1-img-1'])
 
+  await expect(page.getByText('Images: 5 (2 saved)', { exact: false }).first()).toBeVisible()
   horde.finish('batch-1', 3)
   await expect
     .poll(() => completedIds(page), { timeout: 30000 })
     .toEqual([0, 1, 2, 3, 4].map((index) => `batch-1-img-${index}`))
   expect(horde.submissions).toHaveLength(1)
 
-  // The pending page shows one finished card per image. Open it from the
-  // menu: a full page load of /pending clears finished cards, for single
-  // images as well.
-  await page.getByRole('link', { name: 'Pending', exact: true }).first().click()
+  // The pending page shows one finished card per image.
   await expect(page).toHaveURL(/\/artbot\/pending/)
   // The list is virtualized, so count rows from the heading and the cache it
   // renders from.

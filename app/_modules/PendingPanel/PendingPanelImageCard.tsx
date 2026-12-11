@@ -74,7 +74,7 @@ const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
 
   const hideFromPending = (job: any, e: any) => {
     e.stopPropagation()
-    cancelPendingJob(job)
+    cancelPendingJob(job, true)
   }
 
   const loadImage = useCallback(async () => {
