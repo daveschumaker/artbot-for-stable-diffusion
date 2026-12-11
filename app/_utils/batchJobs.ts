@@ -26,6 +26,7 @@ import {
   deletePendingJob,
   getPendingJob,
   setPendingJob,
+  refreshPendingJobFromDb,
   updatePendingJobV2
 } from 'app/_controllers/pendingJobsCache'
 import { JobStatus } from '_types'
@@ -37,6 +38,9 @@ import {
   addDonePendingImage,
   fetchCompletedJobsById,
   getImageDetails,
+  getPendingJobById,
+  prepareBatchCancellation,
+  retryFailedBatch,
   updatePendingJobInDexie
 } from './db'
 import { generateBase64Thumbnail } from './imageUtils'
@@ -60,7 +64,7 @@ interface HordeGeneration {
   worker_name?: string
 }
 
-interface HordeStatus {
+export interface HordeStatus {
   done?: boolean
   faulted?: boolean
   kudos?: number
@@ -89,6 +93,7 @@ const REQUEST_ONLY_FIELDS = [
   'batchFailures',
   'batchKudosAssigned',
   'batchCancelStatus',
+  'batchCancelRequested',
   'batchFinished',
   'batchProcessing',
   'batchWaiting',
@@ -218,13 +223,13 @@ const saveImage = async ({
   return row
 }
 
-const finishRequest = (job: any, requested: number) => {
+const finishRequest = async (job: any, requested: number) => {
   const saved = savedIds(job)
   const failed = failures(job)
   const missing = requested - saved.length
 
   if (missing <= 0) {
-    deletePendingJob(job.jobId)
+    await deletePendingJob(job.jobId)
     return
   }
 
@@ -241,7 +246,7 @@ const finishRequest = (job: any, requested: number) => {
         ? `The image couldn't be saved: ${summary}. Retry?`
         : `None of the ${requested} images could be saved: ${summary}. Retry?`
 
-  updatePendingJobV2({
+  await updatePendingJobV2({
     ...job,
     jobStatus: JobStatus.Error,
     errorMessage,
@@ -352,7 +357,7 @@ const collectImages = async (
     } catch (err: any) {
       if (err?.name === 'QuotaExceededError') setStorageQuotaLimit(true)
       // Keep the request so the image is saved once there's room.
-      updatePendingJobV2({
+      await updatePendingJobV2({
         ...latest(job),
         batchSavedIds: [...saved],
         batchFailures: failed,
@@ -372,7 +377,7 @@ const collectImages = async (
     batchFailures: failed,
     batchKudosAssigned: alreadyAttributed + kudos * newImages.length
   }
-  updatePendingJobV2(job)
+  await updatePendingJobV2(job)
 
   if (newImages.length > 0) {
     setNewImageReady(newImages[0].jobId)
@@ -410,7 +415,7 @@ const collectImages = async (
         )
       ]
     }
-    finishRequest(job, requested)
+    await finishRequest(job, requested)
   }
 
   return {
@@ -434,19 +439,19 @@ const showOnPendingPage = async (row: any) => {
   }
 }
 
-const handleNotFound = (job: any) => {
+const handleNotFound = async (job: any) => {
   const requested = requestedImageCount(job)
   const accounted = savedIds(job).length + failures(job).length
 
   // Whatever wasn't saved before the Horde dropped the request is gone.
   if (accounted > 0) {
-    finishRequest(job, requested)
+    await finishRequest(job, requested)
     return { success: false, status: 'NOT_FOUND' }
   }
 
   const age = Date.now() - (Number(job.timestamp) || 0)
   if (age > NOT_FOUND_GRACE_MS) {
-    updatePendingJobV2({
+    await updatePendingJobV2({
       ...job,
       jobStatus: JobStatus.Error,
       errorMessage:
@@ -456,18 +461,70 @@ const handleNotFound = (job: any) => {
   return { success: false, status: 'NOT_FOUND' }
 }
 
-/** One polling pass for a batched request. */
-export const checkBatchJob = async (snapshot: any) => {
-  const job = latest(snapshot)
-  const requestId = job.jobId
-  if (!requestId || !isBatchRequest(job)) return
-
-  if (job.batchCancelStatus) {
-    if (appInfoStore.state.storageQuotaLimit) return { success: false }
-    return collectImages(job, job.batchCancelStatus, { final: true })
+// Serialize result collection and cancellation. Each holder reloads the durable
+// row before applying a response. Slow /check requests stay outside the lock.
+const pendingOperations = new Map<number, Promise<unknown>>()
+const withBatchLock = async <T>(
+  id: number,
+  run: () => Promise<T>
+): Promise<T> => {
+  if (typeof navigator !== 'undefined' && navigator.locks) {
+    return navigator.locks.request('artbot-batch-' + id, run)
   }
+  const previous = pendingOperations.get(id) ?? Promise.resolve()
+  const next = previous.catch(() => {}).then(run)
+  pendingOperations.set(id, next)
+  try {
+    return await next
+  } finally {
+    if (pendingOperations.get(id) === next) pendingOperations.delete(id)
+  }
+}
 
-  const check = await checkImageStatus(requestId, { cacheNotFound: false })
+export const checkBatchJob = async (snapshot: any) => {
+  if (!snapshot?.jobId || !isBatchRequest(snapshot)) return
+  const check = snapshot.batchCancelStatus
+    ? undefined
+    : await checkImageStatus(snapshot.jobId, { cacheNotFound: false })
+
+  return withBatchLock(snapshot.id, async () => {
+    const row = await getPendingJobById(snapshot.id)
+    if (
+      !row ||
+      row.jobId !== snapshot.jobId ||
+      ![JobStatus.Queued, JobStatus.Processing].includes(row.jobStatus)
+    ) {
+      await refreshPendingJobFromDb(snapshot.id, snapshot.jobId)
+      return
+    }
+    // A quota failure can leave the DELETE receipt in memory until space is freed.
+    const receipt =
+      row.batchCancelStatus ?? getPendingJob(row.jobId)?.batchCancelStatus
+    const job = receipt ? { ...row, batchCancelStatus: receipt } : row
+    setPendingJob(job)
+    if (receipt) {
+      if (appInfoStore.state.storageQuotaLimit) return { success: false }
+      if (!row.batchCancelStatus)
+        await updatePendingJobInDexie(row.id, { batchCancelStatus: receipt })
+      return collectImages(job, receipt, { final: true })
+    }
+    if (row.batchCancelRequested) {
+      // Resume a cancellation interrupted immediately after POST acknowledgement.
+      await updatePendingJobInDexie(row.id, { batchCancelRequested: false })
+      return cancelAcknowledgedBatch(
+        { ...row, batchCancelRequested: false },
+        false
+      )
+    }
+    if (check) return applyBatchCheck(job, check)
+  })
+}
+
+const applyBatchCheck = async (
+  job: any,
+  check: Awaited<ReturnType<typeof checkImageStatus>>
+) => {
+  const requestId = job.jobId
 
   if (appInfoStore.state.storageQuotaLimit) {
     // Keep the acknowledged request queued for saving after space is freed.
@@ -495,7 +552,7 @@ export const checkBatchJob = async (snapshot: any) => {
   } else if (job.batchWaiting > 0) {
     job.jobStatus = JobStatus.Queued
   }
-  updatePendingJobV2(job)
+  await updatePendingJobV2(job)
 
   const accounted = savedIds(job).length + failures(job).length
   const finishedNow = check.done === true || check.faulted === true
@@ -518,6 +575,12 @@ export const checkBatchJob = async (snapshot: any) => {
   return collectImages(job, status.data, { final: false })
 }
 
+export const retryBatchJob = async (job: any) => {
+  if (job.jobStatus !== JobStatus.Error) return checkBatchJob(job)
+  await retryFailedBatch(job.id, job.jobId)
+  await refreshPendingJobFromDb(job.id, job.jobId)
+}
+
 /**
  * Cancels a pending row, on the Horde too if it's running there. For a
  * batched request, images that finished before cancelling are still saved.
@@ -528,13 +591,25 @@ export const cancelPendingJob = async (job: any, allowDiscard = false) => {
   const serverHasJob =
     job.jobStatus === JobStatus.Queued || job.jobStatus === JobStatus.Processing
 
-  if (!serverHasJob || !isBatchRequest(job)) {
+  if (!isBatchRequest(job)) {
     // Single-image requests: cancel on the Horde without waiting, as before.
     if (serverHasJob) deletePendingJobFromApi(job.jobId)
     deletePendingJob(job.jobId)
     return
   }
 
+  return withBatchLock(job.id, async () => {
+    const receipt = latest(job).batchCancelStatus
+    const current = await prepareBatchCancellation(job.id)
+    await refreshPendingJobFromDb(job.id, job.jobId)
+    if (!current || current.jobStatus === JobStatus.Requested) return
+    if (receipt && !current.batchCancelStatus)
+      setPendingJob({ ...current, batchCancelStatus: receipt })
+    return cancelAcknowledgedBatch(current, allowDiscard)
+  })
+}
+
+const cancelAcknowledgedBatch = async (job: any, allowDiscard: boolean) => {
   const current = latest(job)
   if (current.batchCancelStatus) {
     if (

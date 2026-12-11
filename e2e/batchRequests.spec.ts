@@ -16,7 +16,7 @@ interface FakeRequest {
   cancelled: boolean
 }
 
-const createHorde = () => {
+const createHorde = (waitTime = 10) => {
   const requests = new Map<string, FakeRequest>()
   const submissions: any[] = []
   const deletes: string[] = []
@@ -42,7 +42,7 @@ const createHorde = () => {
       processing: done ? 0 : 1,
       waiting: done ? 0 : Math.max(0, request.n - request.finished - 1),
       restarted: 0,
-      wait_time: done ? 0 : 10,
+      wait_time: done ? 0 : waitTime,
       queue_position: 0,
       is_possible: true,
       kudos: request.n * 5,
@@ -144,6 +144,34 @@ const requestImages = async (page: Page, prompt: string, count: number) => {
   await page.locator('input[max="200"]:not([type="range"])').fill(String(count))
   await page.getByTitle('Create new image').first().click()
 }
+
+test('checking a stalled batch keeps its Horde request and collects the result', async ({
+  page
+}) => {
+  const horde = createHorde(1)
+  await horde.install(page)
+  await enableBatching(page)
+  await requestImages(page, 'slow batch', 2)
+  await expect.poll(() => horde.submissions.length).toBe(1)
+  await expect
+    .poll(() =>
+      db(
+        page,
+        "return (await db.pending.where('jobId').equals('batch-1').first())?.jobStatus"
+      )
+    )
+    .toBe('processing')
+  await page.clock.setFixedTime(new Date(Date.now() + 90000))
+  await page.goto('/artbot/pending')
+  const check = page.getByRole('button', { name: 'Check status' })
+  await check.click()
+  horde.finishAll()
+  await expect
+    .poll(() => completedIds(page), { timeout: 30000 })
+    .toHaveLength(2)
+  expect(horde.submissions).toHaveLength(1)
+  expect(horde.deletes).toEqual([])
+})
 
 test('requests several images as one batch and saves each image', async ({
   page

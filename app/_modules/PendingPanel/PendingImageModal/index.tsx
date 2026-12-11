@@ -15,7 +15,8 @@ import Linker from 'app/_components/Linker'
 import clsx from 'clsx'
 import styles from './pendingImageModal.module.css'
 import { Button } from 'app/_components/Button'
-import { cancelPendingJob } from 'app/_utils/batchJobs'
+import { cancelPendingJob, retryBatchJob } from 'app/_utils/batchJobs'
+import { isBatchRequest } from 'app/_utils/batchRequests'
 import {
   getPendingJob,
   updatePendingJobV2
@@ -46,9 +47,11 @@ export default function PendingImageModal({
   const [pendingJob] = useState<any>(getPendingJob(imageDetails.jobId))
 
   const handleRetryJob = async () => {
-    updatePendingJobV2(
-      Object.assign({}, imageDetails, { jobStatus: JobStatus.Waiting })
-    )
+    if (isBatchRequest(imageDetails)) await retryBatchJob(imageDetails)
+    else
+      updatePendingJobV2(
+        Object.assign({}, imageDetails, { jobStatus: JobStatus.Waiting })
+      )
     handleClose()
   }
 

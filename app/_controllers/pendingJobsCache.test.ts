@@ -9,7 +9,7 @@ import {
   updatePendingJobV2,
   updatePendingJobProperties,
   updatePendingJobId,
-  updateAllPendingJobsV2
+  failWaitingSiblingsInCache
 } from './pendingJobsCache'
 import {
   allPendingJobs,
@@ -138,12 +138,10 @@ describe('Pending Jobs Tests', () => {
     expect(getPendingJob('456')).toEqual({ ...mockJob, jobId: '456' })
   })
 
-  it('updates all pending jobs based on a status', () => {
-    setPendingJob(mockJob)
-    updateAllPendingJobsV2(JobStatus.Processing, {
-      errorMessage: 'Error occurred'
-    })
-    expect(getPendingJob('123')?.jobStatus).toBe(JobStatus.Processing)
+  it('fails only waiting siblings', () => {
+    setPendingJob({ ...mockJob, parentJobId: 'submission' })
+    failWaitingSiblingsInCache('submission', 'Error occurred')
+    expect(getPendingJob('123')?.jobStatus).toBe(JobStatus.Error)
     expect(getPendingJob('123')?.errorMessage).toBe('Error occurred')
   })
 })

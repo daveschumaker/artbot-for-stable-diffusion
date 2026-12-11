@@ -86,7 +86,9 @@ single-image request, so the pending page shows one card per image.
    worker. Retry to request 1 more." Retry pays only for those.
 6. A 404 before anything is saved fails the request after a minute. After
    some images are saved, the rest are reported as not returned.
-7. If cancellation fails, the request stays in the queue. After a confirmed
+7. Cancelling during submission records the intent until the Horde returns its
+   request ID. Checking a stalled batch polls that ID. Only failed requests
+   offer Retry. If cancellation fails, the request stays in the queue. After a confirmed
    cancellation, ArtBot stores the returned image URLs on the pending row and
    resumes saving them after reload or storage recovery. Cancelling that row
    again offers to discard the remaining images. Clearing pending jobs uses

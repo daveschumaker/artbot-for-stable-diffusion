@@ -1,5 +1,4 @@
-import { createPendingJob } from '../pendingUtils'
-import { sleep } from '../sleep'
+import { createPendingJobs } from '../pendingUtils'
 import { hasPromptMatrix, promptMatrix } from '../promptUtils'
 import { DEFAULT_SAMPLER_ARRAY } from '_constants'
 import CreateImageRequest from 'app/_data-models/CreateImageRequest'
@@ -199,13 +198,9 @@ export const createImageJob = async (
   // Now start processing pending job requests
   // an casting data to proper type
   try {
-    if (pendingJobArray.length === 0) {
-      await createPendingJob(newImageRequest)
-    } else {
-      const jobs = pendingJobArray.map((job) => createPendingJob(job))
-      await Promise.all(jobs)
-      await sleep(100) // Assuming a delay is still needed between job creations
-    }
+    await createPendingJobs(
+      pendingJobArray.length ? pendingJobArray : [newImageRequest]
+    )
 
     return { success: true, pendingJobArray }
   } catch (error) {
