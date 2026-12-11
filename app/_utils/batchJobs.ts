@@ -86,6 +86,7 @@ const REQUEST_ONLY_FIELDS = [
   'batchSize',
   'batchSavedIds',
   'batchFailures',
+  'batchKudosAssigned',
   'batchFinished',
   'batchProcessing',
   'batchWaiting',
@@ -247,7 +248,8 @@ const finishRequest = (job: any, requested: number) => {
     // Retry asks only for the images that are still missing.
     batchSize: missing,
     batchSavedIds: [],
-    batchFailures: []
+    batchFailures: [],
+    batchKudosAssigned: 0
   })
 }
 
@@ -265,8 +267,6 @@ const collectImages = async (
   const generations = Array.isArray(status.generations)
     ? status.generations.filter((gen) => gen && gen.id)
     : []
-  const kudos =
-    typeof status.kudos === 'number' ? status.kudos / requested : 0
 
   const known = new Set(savedIds(job))
   const saved = new Set(known)
@@ -281,6 +281,23 @@ const collectImages = async (
       )) || []
     ).map((row: any) => [row.jobId, row])
   )
+
+  // The Horde's `kudos` is the running total for the images finished so far,
+  // not a per-request estimate. Each new image gets an equal share of what
+  // earlier passes haven't already attributed, so the saved values add up to
+  // the real cost however the images arrive.
+  const alreadyAttributed = Number(job.batchKudosAssigned) || 0
+  const incoming = generations.filter(
+    (gen) =>
+      !failedIds.has(gen.id) &&
+      !known.has(gen.id) &&
+      !stored.has(gen.id) &&
+      !isUnusable(gen)
+  )
+  const kudos =
+    typeof status.kudos === 'number' && incoming.length > 0
+      ? Math.max(0, status.kudos - alreadyAttributed) / incoming.length
+      : 0
 
   const newImages: any[] = []
   let retryingDownload = false
@@ -331,7 +348,8 @@ const collectImages = async (
       updatePendingJobV2({
         ...latest(job),
         batchSavedIds: [...saved],
-        batchFailures: failed
+        batchFailures: failed,
+        batchKudosAssigned: alreadyAttributed + kudos * newImages.length
       })
       return { success: false }
     }
@@ -344,7 +362,8 @@ const collectImages = async (
   job = {
     ...latest(job),
     batchSavedIds: [...saved],
-    batchFailures: failed
+    batchFailures: failed,
+    batchKudosAssigned: alreadyAttributed + kudos * newImages.length
   }
   updatePendingJobV2(job)
 
