@@ -193,13 +193,16 @@ export const deleteDoneFromPending = async () => {
 }
 
 export const deleteQueuedFromPending = async () => {
-  const pendingJobs = (await allPendingJobs()) || []
-  const done = pendingJobs.filter((job: { jobStatus: JobStatus }) => {
-    return job.jobStatus === JobStatus.Queued
+  const removed = await db.transaction('rw', db.pending, async () => {
+    const jobs = await db.pending
+      .where('jobStatus')
+      .equals(JobStatus.Queued)
+      .filter((job: CreateImageRequest) => !isBatchRequest(job))
+      .toArray()
+    await db.pending.bulkDelete(jobs.map((job: any) => job.id))
+    return jobs
   })
-
-  const ids = done.map((job: any) => job.id)
-  await db.pending.bulkDelete(ids)
+  for (const job of removed) await refreshPendingJobFromDb(job.id, job.jobId)
 }
 
 export const deleteInvalidPendingJobs = async () => {

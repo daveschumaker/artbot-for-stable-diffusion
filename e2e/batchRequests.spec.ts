@@ -82,25 +82,22 @@ const createHorde = () => {
         if (!request) return route.fulfill({ status: 404, json: {} })
         return route.fulfill({ headers: CORS, json: status(request) })
       })
-      await page.route(
-        /aihorde\.net\/api\/v2\/generate\/status\//,
-        (route) => {
-          const id = new URL(route.request().url()).pathname.split('/').pop()!
-          const request = requests.get(id)
-          if (!request) return route.fulfill({ status: 404, json: {} })
-          if (route.request().method() === 'DELETE') {
-            deletes.push(id)
-            request.cancelled = true
-          }
-          return route.fulfill({
-            headers: CORS,
-            json: {
-              ...status(request),
-              generations: generations(id, request)
-            }
-          })
+      await page.route(/aihorde\.net\/api\/v2\/generate\/status\//, (route) => {
+        const id = new URL(route.request().url()).pathname.split('/').pop()!
+        const request = requests.get(id)
+        if (!request) return route.fulfill({ status: 404, json: {} })
+        if (route.request().method() === 'DELETE') {
+          deletes.push(id)
+          request.cancelled = true
         }
-      )
+        return route.fulfill({
+          headers: CORS,
+          json: {
+            ...status(request),
+            generations: generations(id, request)
+          }
+        })
+      })
       await page.route('https://r2.example.test/**', (route) =>
         route.fulfill({
           status: 200,
@@ -115,9 +112,10 @@ const createHorde = () => {
 
 const db = (page: Page, script: string) =>
   page.evaluate(
-    (source) => new Function('db', `return (async () => { ${source} })()`)(
-      (window as any)._artbotDb
-    ),
+    (source) =>
+      new Function('db', `return (async () => { ${source} })()`)(
+        (window as any)._artbotDb
+      ),
     script
   )
 
@@ -163,7 +161,9 @@ test('requests several images as one batch and saves each image', async ({
   expect(horde.submissions[0].params.n).toBe(5)
 
   await page.getByRole('link', { name: 'Pending', exact: true }).first().click()
-  await expect(page.getByText('Images: 5 (0 saved)', { exact: false }).first()).toBeVisible()
+  await expect(
+    page.getByText('Images: 5 (0 saved)', { exact: false }).first()
+  ).toBeVisible()
 
   // Images arrive while the rest are still running.
   horde.finish('batch-1', 2)
@@ -171,7 +171,9 @@ test('requests several images as one batch and saves each image', async ({
     .poll(() => completedIds(page), { timeout: 30000 })
     .toEqual(['batch-1-img-0', 'batch-1-img-1'])
 
-  await expect(page.getByText('Images: 5 (2 saved)', { exact: false }).first()).toBeVisible()
+  await expect(
+    page.getByText('Images: 5 (2 saved)', { exact: false }).first()
+  ).toBeVisible()
   horde.finish('batch-1', 3)
   await expect
     .poll(() => completedIds(page), { timeout: 30000 })
@@ -197,7 +199,9 @@ test('requests several images as one batch and saves each image', async ({
 
   // Each image opens on its own page, with its siblings as related images.
   await page.goto('/artbot/image/batch-1-img-3')
-  await expect(page.getByAltText('five foxes in the snow').first()).toBeVisible()
+  await expect(
+    page.getByAltText('five foxes in the snow').first()
+  ).toBeVisible()
   await expect(page.getByText('Showing 5 related images')).toBeVisible()
   await expect(
     page.locator('a[href="/artbot/image/batch-1-img-0"]').first()
@@ -205,9 +209,9 @@ test('requests several images as one batch and saves each image', async ({
 
   // The gallery shows all five.
   await page.goto('/artbot/images')
-  await expect(page.locator('a[href^="/artbot/image/batch-1-img-"]')).toHaveCount(
-    5
-  )
+  await expect(
+    page.locator('a[href^="/artbot/image/batch-1-img-"]')
+  ).toHaveCount(5)
 })
 
 test('a reload in the middle of a batch neither resubmits nor loses images', async ({
