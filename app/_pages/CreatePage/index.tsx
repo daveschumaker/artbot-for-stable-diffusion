@@ -480,113 +480,124 @@ const CreatePage = ({ className }: any) => {
           {input.source_processing === SourceProcessing.Img2Img && '(img2img)'}
         </PageTitle>
       </div>
-      <div className={clsx('mt-0')}>
-        <PromptInput />
-        <FlexRow>
-          <FormErrorMessage errors={errors} />
-        </FlexRow>
-        <FlexRow
-          gap={4}
-          style={{ alignItems: 'flex-start', position: 'relative' }}
-        >
-          <CreatePageSettings />
-          <TargetWorker />
+      {/*
+        The saved input loads asynchronously and then replaces the whole form.
+        Anything typed before it finishes would be overwritten (prompt and
+        image count back to their saved values), so the fields stay disabled
+        until it's done.
+      */}
+      <fieldset
+        disabled={restoreStatus === 'loading'}
+        className="m-0 min-w-0 border-0 p-0"
+      >
+        <div className={clsx('mt-0')}>
+          <PromptInput />
+          <FlexRow>
+            <FormErrorMessage errors={errors} />
+          </FlexRow>
+          <FlexRow
+            gap={4}
+            style={{ alignItems: 'flex-start', position: 'relative' }}
+          >
+            <CreatePageSettings />
+            <TargetWorker />
 
-          <ActionPanel
-            ref={actionPanelRef}
-            disableSubmit={restoreStatus === 'loading'}
-            errors={errors}
-            resetInput={resetInput}
-            handleSubmit={handleSubmit}
-            pending={pending}
-            totalImagesRequested={totalImagesRequested}
-            loggedIn={loggedIn}
-            totalKudosCost={totalKudosCost}
-            kudosPerImage={kudosPerImage}
-            showStylesDropdown
-          />
+            <ActionPanel
+              ref={actionPanelRef}
+              disableSubmit={restoreStatus === 'loading'}
+              errors={errors}
+              resetInput={resetInput}
+              handleSubmit={handleSubmit}
+              pending={pending}
+              totalImagesRequested={totalImagesRequested}
+              loggedIn={loggedIn}
+              totalKudosCost={totalKudosCost}
+              kudosPerImage={kudosPerImage}
+              showStylesDropdown
+            />
 
-          {!actionPanelVisible && (
-            <FlexRow
-              className={styles.ActionPanelFixedRow}
-              gap={4}
-              style={{ alignItems: 'flex-start' }}
-            >
+            {!actionPanelVisible && (
               <FlexRow
+                className={styles.ActionPanelFixedRow}
                 gap={4}
-                style={{
-                  alignItems: 'flex-start',
-                  justifyContent: 'flex-start'
-                }}
+                style={{ alignItems: 'flex-start' }}
               >
-                <div style={{ paddingTop: '8px' }}>
-                  <Button
-                    id="ScrollToTopBtn"
-                    size="square-small"
-                    onClick={() => {
-                      window.scrollTo(0, 0)
-                      setActionPanelVisible(true)
-                    }}
-                  >
-                    <IconArrowBarToUp stroke={1.5} />
-                  </Button>
-                  <TooltipComponent hideIcon tooltipId="ScrollToTopBtn">
-                    Scroll to the top of the page
-                  </TooltipComponent>
-                </div>
-                <CreatePageSettings />
-                {hasError && (
-                  <div
-                    style={{ paddingTop: '8px' }}
-                    id="FixedActionPanelError"
-                    onClick={() => {
-                      window.scrollTo(0, 0)
-                      setActionPanelVisible(true)
-                    }}
-                  >
-                    <IconAlertTriangle color="red" size={36} stroke={1} />
-                    <TooltipComponent
-                      hideIcon
-                      tooltipId="FixedActionPanelError"
+                <FlexRow
+                  gap={4}
+                  style={{
+                    alignItems: 'flex-start',
+                    justifyContent: 'flex-start'
+                  }}
+                >
+                  <div style={{ paddingTop: '8px' }}>
+                    <Button
+                      id="ScrollToTopBtn"
+                      size="square-small"
+                      onClick={() => {
+                        window.scrollTo(0, 0)
+                        setActionPanelVisible(true)
+                      }}
                     >
-                      Scroll to the top to view errors
+                      <IconArrowBarToUp stroke={1.5} />
+                    </Button>
+                    <TooltipComponent hideIcon tooltipId="ScrollToTopBtn">
+                      Scroll to the top of the page
                     </TooltipComponent>
                   </div>
-                )}
+                  <CreatePageSettings />
+                  {hasError && (
+                    <div
+                      style={{ paddingTop: '8px' }}
+                      id="FixedActionPanelError"
+                      onClick={() => {
+                        window.scrollTo(0, 0)
+                        setActionPanelVisible(true)
+                      }}
+                    >
+                      <IconAlertTriangle color="red" size={36} stroke={1} />
+                      <TooltipComponent
+                        hideIcon
+                        tooltipId="FixedActionPanelError"
+                      >
+                        Scroll to the top to view errors
+                      </TooltipComponent>
+                    </div>
+                  )}
+                </FlexRow>
+
+                <ActionPanel
+                  disableSubmit={restoreStatus === 'loading'}
+                  errors={errors}
+                  resetInput={resetInput}
+                  handleSubmit={handleSubmit}
+                  pending={pending}
+                  totalImagesRequested={totalImagesRequested}
+                  loggedIn={loggedIn}
+                  totalKudosCost={totalKudosCost}
+                  kudosPerImage={kudosPerImage}
+                  showStylesDropdown
+                />
               </FlexRow>
+            )}
+          </FlexRow>
+        </div>
 
-              <ActionPanel
-                disableSubmit={restoreStatus === 'loading'}
-                errors={errors}
-                resetInput={resetInput}
-                handleSubmit={handleSubmit}
-                pending={pending}
-                totalImagesRequested={totalImagesRequested}
-                loggedIn={loggedIn}
-                totalKudosCost={totalKudosCost}
-                kudosPerImage={kudosPerImage}
-                showStylesDropdown
-              />
-            </FlexRow>
-          )}
-        </FlexRow>
-      </div>
+        <AdvancedOptionsPanelV2 />
 
-      <AdvancedOptionsPanelV2 />
+        <OptionsPanel setErrors={setErrors} />
 
-      <OptionsPanel setErrors={setErrors} />
-
-      <ActionPanel
-        disableSubmit={restoreStatus === 'loading'}
-        errors={errors}
-        resetInput={resetInput}
-        handleSubmit={handleSubmit}
-        pending={pending}
-        totalImagesRequested={totalImagesRequested}
-        loggedIn={loggedIn}
-        totalKudosCost={totalKudosCost}
-        kudosPerImage={kudosPerImage}
-      />
+        <ActionPanel
+          disableSubmit={restoreStatus === 'loading'}
+          errors={errors}
+          resetInput={resetInput}
+          handleSubmit={handleSubmit}
+          pending={pending}
+          totalImagesRequested={totalImagesRequested}
+          loggedIn={loggedIn}
+          totalKudosCost={totalKudosCost}
+          kudosPerImage={kudosPerImage}
+        />
+      </fieldset>
     </main>
   )
 }
