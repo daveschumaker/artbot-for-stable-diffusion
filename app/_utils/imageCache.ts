@@ -1,4 +1,5 @@
 import { userInfoStore } from 'app/_store/userStore'
+import { db } from 'app/_db/dexie'
 import { checkImageStatus } from 'app/_api/checkImageStatus'
 import { getFinishedImage } from 'app/_api/getFinishedImage'
 import { trackEvent, trackGaEvent } from 'app/_api/telemetry'
@@ -40,7 +41,7 @@ import {
 import { initBlob } from './blobUtils'
 import { promptMetadataText, withPromptMetadata } from './promptMetadata'
 import { isBatchRequest } from './batchRequests'
-import { cancelPendingJob, checkBatchJob } from './batchJobs'
+import { checkBatchJob } from './batchJobs'
 
 // Dynamically change fetch interval
 // (e.g., in cases where there are too many parallel requests)
@@ -110,6 +111,7 @@ export const sendJobToApi = async (imageParams: CreateImageJob) => {
 
 const submitJob = async (imageParams: CreateImageJob) => {
   try {
+    const library = db.name
     const claimed = await claimPendingJobForSubmission(
       imageParams.id,
       imageParams.jobId
@@ -144,11 +146,21 @@ const submitJob = async (imageParams: CreateImageJob) => {
       FETCH_INTERVAL_SEC = CREATE_NEW_JOB_INTERVAL
 
       if (isBatchRequest(imageParams)) {
-        const job = await acknowledgeBatch(imageParams.id, jobId)
-        updatePendingJobId(imageParams.jobId, jobId)
-        setPendingJob(job)
-        if (job.batchCancelRequested) await cancelPendingJob(job)
-        else await checkBatchJob(job)
+        // From this point on only local recovery or polling may be retried.
+        try {
+          const job = await acknowledgeBatch(library, claimed, jobId)
+          if (job) {
+            updatePendingJobId(imageParams.jobId, jobId)
+            setPendingJob(job)
+            await checkBatchJob(job)
+          }
+        } catch (error) {
+          console.warn(
+            'Accepted batch deferred until the library is writable',
+            error
+          )
+          await refreshPendingJobFromDb(claimed.id, claimed.jobId)
+        }
         return { success: true }
       }
 

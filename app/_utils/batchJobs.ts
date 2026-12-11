@@ -13,6 +13,7 @@
  * pays for those.
  */
 import { checkImageStatus } from 'app/_api/checkImageStatus'
+import { backupBusy } from 'app/_backup/platform'
 import { deletePendingJobFromApi } from 'app/_api/deletePendingJobFromApi'
 import { fetchImageFromUrl } from 'app/_api/getFinishedImage'
 import { trackGaEvent } from 'app/_api/telemetry'
@@ -94,6 +95,8 @@ const REQUEST_ONLY_FIELDS = [
   'batchKudosAssigned',
   'batchCancelStatus',
   'batchCancelRequested',
+  'batchCancelRetryAt',
+  'batchCancelRetryDelay',
   'batchFinished',
   'batchProcessing',
   'batchWaiting',
@@ -483,11 +486,13 @@ const withBatchLock = async <T>(
 
 export const checkBatchJob = async (snapshot: any) => {
   if (!snapshot?.jobId || !isBatchRequest(snapshot)) return
-  const check = snapshot.batchCancelStatus
-    ? undefined
-    : await checkImageStatus(snapshot.jobId, { cacheNotFound: false })
+  const check =
+    snapshot.batchCancelStatus || snapshot.batchCancelRequested
+      ? undefined
+      : await checkImageStatus(snapshot.jobId, { cacheNotFound: false })
 
   return withBatchLock(snapshot.id, async () => {
+    if (backupBusy()) return { success: false }
     const row = await getPendingJobById(snapshot.id)
     if (
       !row ||
@@ -505,16 +510,15 @@ export const checkBatchJob = async (snapshot: any) => {
     if (receipt) {
       if (appInfoStore.state.storageQuotaLimit) return { success: false }
       if (!row.batchCancelStatus)
-        await updatePendingJobInDexie(row.id, { batchCancelStatus: receipt })
+        await updatePendingJobInDexie(row.id, {
+          batchCancelStatus: receipt,
+          batchCancelRequested: false
+        })
       return collectImages(job, receipt, { final: true })
     }
     if (row.batchCancelRequested) {
-      // Resume a cancellation interrupted immediately after POST acknowledgement.
-      await updatePendingJobInDexie(row.id, { batchCancelRequested: false })
-      return cancelAcknowledgedBatch(
-        { ...row, batchCancelRequested: false },
-        false
-      )
+      if (Date.now() < (row.batchCancelRetryAt ?? 0)) return { success: false }
+      return cancelAcknowledgedBatch(row, false)
     }
     if (check) return applyBatchCheck(job, check)
   })
@@ -624,15 +628,33 @@ const cancelAcknowledgedBatch = async (job: any, allowDiscard: boolean) => {
     return collectImages(current, current.batchCancelStatus, { final: true })
   }
 
-  const { success, data } = await deletePendingJobFromApi(job.jobId)
+  // Persist the user's intent before sending DELETE. A reload or a dropped
+  // response must retry the cancellation against the same Horde request.
+  const retryDelay = Math.min(
+    60000,
+    (current.batchCancelRetryDelay || 2500) * 2
+  )
+  const intent = {
+    batchCancelRequested: true,
+    batchCancelRetryDelay: retryDelay,
+    batchCancelRetryAt: Date.now() + retryDelay
+  }
+  await updatePendingJobInDexie(job.id, intent)
+  setPendingJob({ ...current, ...intent })
+  const { success, data, status } = await deletePendingJobFromApi(job.jobId)
+  if (status === 404 && Date.now() - job.timestamp > NOT_FOUND_GRACE_MS) {
+    await deletePendingJob(job.jobId)
+    return { success: true }
+  }
   if (!success || !Array.isArray(data?.generations)) return { success: false }
 
   // DELETE may be our last opportunity to retrieve these download URLs.
   // Keep them through reloads until every usable generation has been saved.
-  const cancelled = { ...latest(job), batchCancelStatus: data }
+  const confirmed = { batchCancelRequested: false, batchCancelStatus: data }
+  const cancelled = { ...latest(job), ...confirmed }
   setPendingJob(cancelled)
   try {
-    await updatePendingJobInDexie(job.id, { batchCancelStatus: data })
+    await updatePendingJobInDexie(job.id, confirmed)
   } catch (err: any) {
     if (err?.name === 'QuotaExceededError') setStorageQuotaLimit(true)
     return { success: false }

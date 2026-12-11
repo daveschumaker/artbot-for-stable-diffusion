@@ -427,6 +427,121 @@ describe('batched image requests', () => {
   })
 
   describe('saving images', () => {
+    it('backs off a failed DELETE and resumes cancellation after reload', async () => {
+      await submitBatch(3)
+      const row = app.cache.getPendingJob('horde-1')
+      horde.finish('horde-1', 1)
+      horde.fetch.mockResolvedValueOnce(response(503))
+      await app.batchJobs.cancelPendingJob(row)
+      const stored = await app.dexie.pending.get(row.id)
+      expect(stored.batchCancelRequested).toBe(true)
+      expect(stored.batchCancelRetryAt).toBeGreaterThan(Date.now())
+      const calls = horde.fetch.mock.calls.length
+      await app.cache.deletePendingJobs()
+      await app.cache.initLoadPendingJobsFromDb()
+      await app.batchJobs.checkBatchJob(app.cache.getPendingJob('horde-1'))
+      expect(horde.fetch).toHaveBeenCalledTimes(calls)
+      await poll()
+      expect(horde.deletes).toEqual(['horde-1'])
+      expect(await savedImages()).toHaveLength(1)
+      expect(app.cache.getPendingJob('horde-1')).toBeUndefined()
+    })
+
+    it.each([false, true])(
+      'recovers the accepted ID after a failed acknowledgement write (reload=%s)',
+      async (reload) => {
+        await queue({ numImages: 3 })
+        const put = app.dexie.pending.put.bind(app.dexie.pending)
+        const write = jest
+          .spyOn(app.dexie.pending, 'put')
+          .mockImplementation((...args: any[]) => {
+            if (args[0].jobId === 'horde-1')
+              throw new DOMException('Storage full', 'QuotaExceededError')
+            return put(...args)
+          })
+        await submitAll()
+        write.mockRestore()
+        expect(horde.submissions).toHaveLength(1)
+        expect(allCached()[0].jobStatus).toBe(JobStatus.Requested)
+        advance(180000)
+        if (reload) {
+          jest.resetModules()
+          app = load()
+          stubBrowserImageHelpers()
+          await app.cache.initLoadPendingJobsFromDb()
+        }
+        await app.controller.fetchPendingImageJobs()
+        await submitAll()
+        expect(app.cache.getPendingJob('horde-1').jobStatus).toBe(
+          JobStatus.Queued
+        )
+        horde.finishAll('horde-1')
+        await poll()
+        expect(await savedImages()).toHaveLength(3)
+        expect(horde.submissions).toHaveLength(1)
+      }
+    )
+
+    it('resumes the polling pass after a backup takes the write lock', async () => {
+      await submitBatch(3)
+      await queue({ numImages: 2 })
+      await submitAll()
+      horde.finishAll('horde-1')
+      horde.finishAll('horde-2')
+      const { OPERATION_KEY } = require('app/_backup/platform')
+      const fetch = horde.fetch.getMockImplementation()!
+      horde.fetch.mockImplementationOnce(async (...args) => {
+        const result = await fetch(...args)
+        localStorage.setItem(
+          OPERATION_KEY,
+          JSON.stringify({ expires: Date.now() + 60000 })
+        )
+        return result
+      })
+      try {
+        await app.controller.checkMultiPendingJobs()
+        expect(await savedImages()).toHaveLength(0)
+      } finally {
+        localStorage.removeItem(OPERATION_KEY)
+      }
+      await app.controller.checkMultiPendingJobs()
+      expect(await savedImages()).toHaveLength(5)
+      expect(horde.submissions).toHaveLength(2)
+    })
+
+    it('continues polling other jobs after one progress write rejects', async () => {
+      await submitBatch(3)
+      await queue({ numImages: 2 })
+      await submitAll()
+      horde.finishAll('horde-1')
+      horde.finishAll('horde-2')
+      jest
+        .spyOn(app.dexie.pending, 'update')
+        .mockRejectedValueOnce(
+          new DOMException('Write interrupted', 'AbortError')
+        )
+      await app.controller.checkMultiPendingJobs()
+      expect(await savedImages()).toHaveLength(2)
+      await app.controller.fetchPendingImageJobs()
+      await app.controller.checkMultiPendingJobs()
+      expect(await savedImages()).toHaveLength(5)
+    })
+
+    it('keeps waiting siblings when the first check of an accepted chunk throws', async () => {
+      await queue({ numImages: 45 })
+      jest
+        .spyOn(app.dexie.pending, 'update')
+        .mockRejectedValueOnce(
+          new DOMException('Write interrupted', 'AbortError')
+        )
+      await submitAll()
+      expect(horde.submissions.map((body) => body.params.n)).toEqual([
+        20, 20, 5
+      ])
+      expect(allCached().some((row) => row.jobStatus === JobStatus.Error)).toBe(
+        false
+      )
+    })
     it('a different failed POST leaves acknowledged queued work pollable', async () => {
       await submitBatch(3)
       const active = app.cache.getPendingJob('horde-1')

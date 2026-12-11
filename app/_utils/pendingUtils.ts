@@ -17,6 +17,8 @@ const BATCH_FIELDS = [
   'batchKudosAssigned',
   'batchCancelStatus',
   'batchCancelRequested',
+  'batchCancelRetryAt',
+  'batchCancelRetryDelay',
   'batchFinished',
   'batchProcessing',
   'batchWaiting',
