@@ -7,7 +7,9 @@ request per image.
 
 ## What gets batched
 
-`createPendingJob` (`app/_utils/pendingUtils.ts`) decides per submission:
+ArtBot plans the requests for a submission before writing them to the pending queue.
+All models, permutations and chunks enter IndexedDB in one transaction. If a write
+fails, the form keeps the prompt so the entire submission can be retried.
 
 - Each model of a multi-model request, and each multi-steps, multi-guidance,
   multi-clip, multi-denoise, sampler or prompt-matrix permutation, is still
