@@ -19,6 +19,9 @@ interface IRandomSampler {
 
 class CreateImageRequest {
   base64String: string
+  // Images requested from the Horde in one request (params.n). Only set on
+  // batched pending rows; see app/_utils/batchRequests.ts.
+  batchSize?: number
   canvasData: any
   cfg_scale: number
   clipskip: number

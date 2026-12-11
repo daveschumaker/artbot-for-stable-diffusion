@@ -7,7 +7,8 @@ import { Button } from 'app/_components/Button'
 import Panel from 'app/_components/Panel'
 import { trackEvent, trackGaEvent } from 'app/_api/telemetry'
 import { JobStatus } from '_types'
-import { deletePendingJobFromApi } from 'app/_api/deletePendingJobFromApi'
+import { cancelPendingJob } from 'app/_utils/batchJobs'
+import { isBatchRequest } from 'app/_utils/batchRequests'
 import { savePrompt } from 'app/_utils/promptUtils'
 import Linker from 'app/_components/Linker'
 import { useStore } from 'statery'
@@ -58,16 +59,12 @@ const PendingItem = memo(
       jobDetails?.jobStatus === JobStatus.Processing
 
     const handleDeleteJob = async () => {
-      if (serverHasJob) {
-        deletePendingJobFromApi(jobId)
-      }
-
       trackEvent({
         event: 'DELETE_PENDING_JOB',
         context: '/pages/pending'
       })
 
-      deletePendingJob(jobId)
+      await cancelPendingJob(jobDetails)
     }
 
     const handleEditClick = async () => {
@@ -182,6 +179,14 @@ const PendingItem = memo(
                 Sampler: {jobDetails.sampler}
                 <br />
                 Model: {!jobDetails.models[0] ? 'Random' : jobDetails.models[0]}
+                {isBatchRequest(jobDetails) && (
+                  <>
+                    <br />
+                    Images: {jobDetails.batchSize}
+                    {jobDetails.jobStatus !== JobStatus.Error &&
+                      ` (${jobDetails.batchSavedIds?.length ?? 0} saved)`}
+                  </>
+                )}
                 {availableModels[jobDetails.models[0]]?.count <=
                   MODEL_LIMITED_BY_WORKERS && (
                   <>

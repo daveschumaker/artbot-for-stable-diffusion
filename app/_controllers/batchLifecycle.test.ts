@@ -1,0 +1,834 @@
+/**
+ * @jest-environment ./test-utils/jsdomWithIndexedDb.js
+ *
+ * Batched requests (params.n > 1) through the real queue, polling and
+ * IndexedDB code, against a fake AI Horde that tracks each request's images.
+ * See jobLifecycle.test.ts for single-image requests.
+ */
+import 'fake-indexeddb/auto'
+import { JobStatus } from '_types'
+
+const mockImages = { validUrls: null as null | Set<string> }
+
+jest.mock('app/_utils/analytics', () => ({
+  trackNewSession: jest.fn(async () => {})
+}))
+
+jest.mock('app/_api/telemetry', () => ({
+  trackEvent: jest.fn(),
+  trackGaEvent: jest.fn()
+}))
+
+jest.mock('app/_utils/primaryWindow', () => ({
+  pageHasFocus: () => true,
+  pageIsPrimaryWindow: () => true,
+  pageIsVisible: () => true
+}))
+
+jest.mock('app/_utils/blobUtils', () => ({
+  initBlob: jest.fn(),
+  blobToBase64: async () => 'data:image/webp;base64,STAMPED'
+}))
+
+const response = (status: number, body: any = {}) => ({
+  status,
+  ok: status < 400,
+  json: async () => body,
+  blob: async () => 'raw-blob',
+  headers: { get: () => null }
+})
+
+interface FakeGeneration {
+  id: string
+  img: string
+  seed: string
+  model: string
+  censored: boolean
+  state: string
+  worker_id: string
+  worker_name: string
+}
+
+interface FakeRequest {
+  id: string
+  n: number
+  body: any
+  generations: FakeGeneration[]
+  faulted: boolean
+  cancelled: boolean
+  gone: boolean
+}
+
+const createFakeHorde = () => {
+  const horde = {
+    requests: new Map<string, FakeRequest>(),
+    submissions: [] as any[],
+    statusCalls: 0,
+    deletes: [] as string[],
+    finish(id: string, count: number, overrides: Partial<FakeGeneration> = {}) {
+      const request = horde.requests.get(id)!
+      for (let i = 0; i < count; i++) {
+        const index = request.generations.length
+        if (index >= request.n) break
+        request.generations.push({
+          id: `${id}-img-${index}`,
+          img: `https://r2.example.com/${id}-${index}.webp`,
+          seed: String(1000 + index),
+          model: 'Deliberate',
+          censored: false,
+          state: 'ok',
+          worker_id: 'worker-id',
+          worker_name: 'worker-name',
+          ...overrides
+        })
+      }
+    },
+    finishAll(id: string) {
+      const request = horde.requests.get(id)!
+      horde.finish(id, request.n - request.generations.length)
+    },
+    statusBody(request: FakeRequest) {
+      const finished = request.generations.length
+      const done = request.cancelled || request.faulted || finished >= request.n
+      return {
+        done,
+        faulted: request.faulted,
+        finished,
+        processing: done ? 0 : 1,
+        waiting: done ? 0 : Math.max(0, request.n - finished - 1),
+        restarted: 0,
+        wait_time: done ? 0 : 20,
+        queue_position: 0,
+        is_possible: true,
+        kudos: 10 * request.n,
+        generations: request.generations
+      }
+    },
+    fetch: jest.fn(async (url: string, options: any = {}): Promise<any> => {
+      if (url.endsWith('/api/v2/generate/async')) {
+        const body = JSON.parse(options.body)
+        horde.submissions.push(body)
+        const id = `horde-${horde.submissions.length}`
+        horde.requests.set(id, {
+          id,
+          n: body.params.n,
+          body,
+          generations: [],
+          faulted: false,
+          cancelled: false,
+          gone: false
+        })
+        return response(202, { id, kudos: 10 * body.params.n })
+      }
+
+      const match = url.match(/\/api\/v2\/generate\/(check|status)\/(.+)$/)
+      if (match) {
+        const [, kind, id] = match
+        const request = horde.requests.get(id)
+        if (!request || request.gone) return response(404, {})
+        const body: any = horde.statusBody(request)
+        if (kind === 'check') {
+          delete body.generations
+          return response(200, body)
+        }
+        if (options.method === 'DELETE') {
+          horde.deletes.push(id)
+          request.cancelled = true
+          return response(200, horde.statusBody(request))
+        }
+        horde.statusCalls++
+        return response(200, body)
+      }
+
+      // R2 image downloads.
+      return response(200)
+    })
+  }
+  return horde
+}
+
+const stubBrowserImageHelpers = () => {
+  const imageUtils = require('app/_utils/imageUtils')
+  const helperUtils = require('app/_utils/helperUtils')
+  const finishedImage = require('app/_api/getFinishedImage')
+
+  jest.spyOn(imageUtils, 'base64toBlob').mockImplementation(async () => ({
+    addOrUpdateExifData: async () => 'stamped-blob'
+  }))
+  jest
+    .spyOn(imageUtils, 'generateBase64Thumbnail')
+    .mockImplementation(async () => 'THUMBNAIL')
+  jest.spyOn(imageUtils, 'isBase64UrlImage').mockImplementation(async () => true)
+  jest
+    .spyOn(helperUtils, 'blobToBase64')
+    .mockImplementation(async () => 'data:image/webp;base64,RAW')
+  jest
+    .spyOn(finishedImage, 'fetchImageFromUrl')
+    .mockImplementation(async (url: any) =>
+      mockImages.validUrls && !mockImages.validUrls.has(url) ? false : 'RAW'
+    )
+}
+
+const load = () => ({
+  CreateImageRequest: require('app/_data-models/CreateImageRequest').default,
+  AppSettings: require('app/_data-models/AppSettings').default,
+  appStore: require('app/_store/appStore'),
+  cache: require('app/_controllers/pendingJobsCache'),
+  controller: require('app/_controllers/pendingJobsController'),
+  database: require('app/_utils/db'),
+  dexie: require('app/_db/dexie').db,
+  imageCache: require('app/_utils/imageCache'),
+  batchJobs: require('app/_utils/batchJobs'),
+  pendingUtils: require('app/_utils/pendingUtils'),
+  createImageJob: require('app/_utils/V2/createImageJob').createImageJob
+})
+
+const waitFor = async (assertion: () => Promise<void> | void) => {
+  const deadline = Date.now() + 2000
+  let lastError: unknown
+  while (Date.now() < deadline) {
+    try {
+      return await assertion()
+    } catch (err) {
+      lastError = err
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+  }
+  throw lastError
+}
+
+describe('batched image requests', () => {
+  let app: ReturnType<typeof load>
+  let horde: ReturnType<typeof createFakeHorde>
+  let clockOffset = 0
+  const realNow = Date.now.bind(Date)
+
+  // Polls are throttled to respect the Horde's status rate limit.
+  const advance = (ms: number) => {
+    clockOffset += ms
+  }
+
+  const request = (overrides = {}) =>
+    new app.CreateImageRequest({
+      prompt: 'a cat in a hat',
+      models: ['Deliberate'],
+      numImages: 1,
+      sampler: 'k_euler',
+      steps: 20,
+      cfg_scale: 7,
+      width: 512,
+      height: 512,
+      ...overrides
+    })
+
+  const allCached = () => app.cache.getAllPendingJobs() as any[]
+
+  const queue = async (overrides = {}) => {
+    await app.pendingUtils.createPendingJob(request(overrides))
+    await app.controller.fetchPendingImageJobs()
+  }
+
+  const submitAll = async () => {
+    for (let pass = 0; pass < 20; pass++) {
+      if (allCached().every((job) => job.jobStatus !== JobStatus.Waiting)) {
+        break
+      }
+      await app.controller.createImageJobs()
+    }
+  }
+
+  const poll = async (jobId = 'horde-1') => {
+    advance(20000)
+    const job = app.cache.getPendingJob(jobId)
+    return app.imageCache.checkCurrentJob(job)
+  }
+
+  const savedImages = async () =>
+    (await app.database._allCompletedJobs()).sort((a: any, b: any) =>
+      a.jobId.localeCompare(b.jobId)
+    )
+
+  beforeEach(async () => {
+    jest.resetModules()
+    localStorage.clear()
+    mockImages.validUrls = null
+    clockOffset = 0
+    jest.spyOn(Date, 'now').mockImplementation(() => realNow() + clockOffset)
+
+    horde = createFakeHorde()
+    global.fetch = horde.fetch as any
+
+    app = load()
+    stubBrowserImageHelpers()
+    await Promise.all(app.dexie.tables.map((table: any) => table.clear()))
+    await app.cache.deletePendingJobs()
+    app.AppSettings.set('batchImageRequests', true)
+  })
+
+  afterEach(() => {
+    app.dexie.close()
+    jest.restoreAllMocks()
+  })
+
+  describe('planning requests', () => {
+    it('queues one request for several images of the same prompt', async () => {
+      await queue({ numImages: 3 })
+
+      expect(allCached()).toHaveLength(1)
+      expect(allCached()[0]).toMatchObject({
+        batchSize: 3,
+        numImages: 3,
+        jobStatus: JobStatus.Waiting
+      })
+    })
+
+    it('sends params.n for the request', async () => {
+      await queue({ numImages: 4 })
+      await submitAll()
+
+      expect(horde.submissions).toHaveLength(1)
+      expect(horde.submissions[0].params.n).toBe(4)
+      // A fixed seed stays as it is; the Horde gives every image that seed,
+      // just as separate requests did.
+      expect(horde.submissions[0].params.seed_variation).toBeUndefined()
+    })
+
+    it.each([
+      [1, [1]],
+      [20, [20]],
+      [21, [20, 1]],
+      [45, [20, 20, 5]],
+      [200, Array(10).fill(20)]
+    ])('splits %i images into requests of %j', async (numImages, sizes) => {
+      await queue({ numImages })
+
+      expect(allCached().map((job) => job.batchSize)).toEqual(sizes)
+    })
+
+    it('caps a submission at 200 images', async () => {
+      const params = request()
+      params.numImages = 500
+      await app.pendingUtils.createPendingJob(params)
+
+      const sizes = (await app.dexie.pending.toArray()).map(
+        (job: any) => job.batchSize
+      )
+      expect(sizes.reduce((sum: number, n: number) => sum + n, 0)).toBe(200)
+    })
+
+    it.each([
+      ['a random sampler', { sampler: 'random' }],
+      ['a random orientation', { orientationType: 'random' }],
+      ['a random model', { models: ['random'] }],
+      ['any model', { models: [''] }]
+    ])('uses one request per image with %s', async (_name, overrides) => {
+      await queue({ numImages: 3, ...overrides })
+
+      expect(allCached()).toHaveLength(3)
+      expect(allCached().every((job) => job.batchSize === undefined)).toBe(true)
+    })
+
+    it('uses one request per image when batching is off', async () => {
+      app.AppSettings.set('batchImageRequests', false)
+      await queue({ numImages: 3 })
+      await submitAll()
+
+      expect(allCached().every((job) => job.batchSize === undefined)).toBe(true)
+      expect(horde.submissions.map((body) => body.params.n)).toEqual([1, 1, 1])
+    })
+
+    it('batches each model of a multi-model request separately', async () => {
+      await queue({ models: ['Deliberate', 'Anything'], numImages: 2 })
+
+      expect(
+        allCached()
+          .map((job) => [job.models[0], job.batchSize])
+          .sort()
+      ).toEqual([
+        ['Anything', 2],
+        ['Deliberate', 2]
+      ])
+    })
+
+    it('batches each permutation of a multi-steps request', async () => {
+      await app.createImageJob(
+        request({ numImages: 3, useMultiSteps: true, multiSteps: '10,20' })
+      )
+      await app.controller.fetchPendingImageJobs()
+
+      expect(
+        allCached()
+          .map((job) => [job.steps, job.batchSize])
+          .sort()
+      ).toEqual([
+        [10, 3],
+        [20, 3]
+      ])
+    })
+
+    // Every row from before this feature stores the whole submission size in
+    // numImages. Sending that as n would multiply the images requested.
+    it('sends n = 1 for rows without a batch size, whatever numImages says', async () => {
+      await app.dexie.pending.add({
+        ...request({ numImages: 10 }),
+        jobId: 'legacy-row',
+        jobStatus: JobStatus.Waiting
+      })
+      await app.cache.initLoadPendingJobsFromDb()
+      await app.controller.fetchPendingImageJobs()
+      await submitAll()
+
+      expect(horde.submissions).toHaveLength(1)
+      expect(horde.submissions[0].params.n).toBe(1)
+    })
+
+    it('never sends more than 20 images in one request', async () => {
+      await app.dexie.pending.add({
+        ...request({ numImages: 50 }),
+        batchSize: 50,
+        jobId: 'oversized',
+        jobStatus: JobStatus.Waiting
+      })
+      await app.cache.initLoadPendingJobsFromDb()
+      await app.controller.fetchPendingImageJobs()
+      await submitAll()
+
+      expect(horde.submissions[0].params.n).toBe(20)
+    })
+  })
+
+  describe('saving images', () => {
+    const submitBatch = async (numImages = 3, overrides = {}) => {
+      await queue({ numImages, seed: '', ...overrides })
+      await submitAll()
+      expect(app.cache.getPendingJob('horde-1')).toBeTruthy()
+    }
+
+    it('saves every image as its own library entry', async () => {
+      await submitBatch(3)
+      horde.finishAll('horde-1')
+
+      const result = await poll()
+
+      expect(result).toMatchObject({ success: true, newImage: true })
+      const saved = await savedImages()
+      expect(saved).toHaveLength(3)
+      saved.forEach((image: any, index: number) => {
+        expect(image).toMatchObject({
+          jobId: `horde-1-img-${index}`,
+          hordeImageId: `horde-1-img-${index}`,
+          hordeRequestId: 'horde-1',
+          batchIndex: index,
+          seed: String(1000 + index),
+          base64String: 'STAMPED',
+          thumbnail: 'THUMBNAIL',
+          jobStatus: JobStatus.Done,
+          kudos: 10,
+          prompt: expect.stringContaining('a cat in a hat')
+        })
+        expect(image.batchSize).toBeUndefined()
+        expect(image.generations).toBeUndefined()
+      })
+      // One parent groups them as related images, as before.
+      expect(new Set(saved.map((image: any) => image.parentJobId)).size).toBe(1)
+    })
+
+    it('replaces the request row with one done row per image', async () => {
+      await submitBatch(3)
+      horde.finishAll('horde-1')
+
+      await poll()
+
+      expect(app.cache.getPendingJob('horde-1')).toBeUndefined()
+      const done = allCached().filter(
+        (job) => job.jobStatus === JobStatus.Done
+      )
+      expect(done.map((job) => job.jobId).sort()).toEqual([
+        'horde-1-img-0',
+        'horde-1-img-1',
+        'horde-1-img-2'
+      ])
+      await waitFor(async () => {
+        const rows = await app.dexie.pending.toArray()
+        expect(rows.map((row: any) => row.jobId).sort()).toEqual([
+          'horde-1-img-0',
+          'horde-1-img-1',
+          'horde-1-img-2'
+        ])
+      })
+
+      // They survive a reload, like single-image done rows.
+      await app.cache.deletePendingJobs()
+      await app.cache.initLoadPendingJobsFromDb()
+      expect(allCached()).toHaveLength(3)
+    })
+
+    it('flags the first new image as ready', async () => {
+      await submitBatch(2)
+      horde.finishAll('horde-1')
+
+      await poll()
+
+      expect(app.appStore.appInfoStore.state.newImageReady).toBe(
+        'horde-1-img-0'
+      )
+    })
+
+    it('saves images as they finish, without duplicates', async () => {
+      await submitBatch(4)
+      horde.finish('horde-1', 1)
+
+      await poll()
+
+      expect(await savedImages()).toHaveLength(1)
+      expect(app.cache.getPendingJob('horde-1')).toMatchObject({
+        jobStatus: JobStatus.Processing,
+        batchSavedIds: ['horde-1-img-0'],
+        batchFinished: 1
+      })
+
+      await poll()
+      expect(await savedImages()).toHaveLength(1)
+
+      horde.finish('horde-1', 2)
+      await poll()
+      expect(await savedImages()).toHaveLength(3)
+
+      horde.finishAll('horde-1')
+      await poll()
+      expect((await savedImages()).map((image: any) => image.jobId)).toEqual([
+        'horde-1-img-0',
+        'horde-1-img-1',
+        'horde-1-img-2',
+        'horde-1-img-3'
+      ])
+      expect(app.cache.getPendingJob('horde-1')).toBeUndefined()
+    })
+
+    it('does not bring back a card the user dismissed mid-batch', async () => {
+      await submitBatch(3)
+      horde.finish('horde-1', 1)
+      await poll()
+      app.cache.deletePendingJob('horde-1-img-0')
+
+      horde.finishAll('horde-1')
+      await poll()
+
+      const cards = () =>
+        allCached()
+          .filter((job) => job.jobStatus === JobStatus.Done)
+          .map((job) => job.jobId)
+          .sort()
+      expect(cards()).toEqual(['horde-1-img-1', 'horde-1-img-2'])
+      await waitFor(async () => {
+        const rows = await app.dexie.pending.toArray()
+        expect(rows.map((row: any) => row.jobId).sort()).toEqual([
+          'horde-1-img-1',
+          'horde-1-img-2'
+        ])
+      })
+      expect(await savedImages()).toHaveLength(3)
+    })
+
+    it('fetches finished images at most every 15 seconds while running', async () => {
+      await submitBatch(4)
+      horde.finish('horde-1', 1)
+      await poll()
+      const calls = horde.statusCalls
+
+      horde.finish('horde-1', 1)
+      clockOffset += 1000
+      await app.imageCache.checkCurrentJob(app.cache.getPendingJob('horde-1'))
+
+      expect(horde.statusCalls).toBe(calls)
+    })
+
+    it('does not fetch images before any are finished', async () => {
+      await submitBatch(3)
+
+      await poll()
+
+      expect(horde.statusCalls).toBe(0)
+      expect(app.cache.getPendingJob('horde-1').jobStatus).toBe(
+        JobStatus.Processing
+      )
+    })
+
+    it('saves the rest when one image is censored, and retries only that one', async () => {
+      await submitBatch(3)
+      horde.finish('horde-1', 1)
+      horde.finish('horde-1', 1, { censored: true, state: 'censored' })
+      horde.finish('horde-1', 1)
+
+      await poll()
+
+      expect((await savedImages()).map((image: any) => image.jobId)).toEqual([
+        'horde-1-img-0',
+        'horde-1-img-2'
+      ])
+      const row = app.cache.getPendingJob('horde-1')
+      expect(row).toMatchObject({ jobStatus: JobStatus.Error, batchSize: 1 })
+      expect(row.errorMessage).toBe(
+        "2 of 3 images were saved. 1 couldn't be: 1 censored by the worker. Retry to request 1 more."
+      )
+
+      // Retry, as the pending page does.
+      app.cache.updatePendingJobV2({ ...row, jobStatus: JobStatus.Waiting })
+      await app.controller.fetchPendingImageJobs()
+      await submitAll()
+
+      expect(horde.submissions).toHaveLength(2)
+      expect(horde.submissions[1].params.n).toBe(1)
+    })
+
+    it('fails the request when every image is censored', async () => {
+      await submitBatch(2)
+      horde.finish('horde-1', 2, { censored: true, state: 'censored' })
+
+      await poll()
+
+      expect(await savedImages()).toHaveLength(0)
+      expect(app.cache.getPendingJob('horde-1')).toMatchObject({
+        jobStatus: JobStatus.Error,
+        batchSize: 2,
+        errorMessage:
+          'None of the 2 images could be saved: 2 censored by the worker. Retry?'
+      })
+    })
+
+    it('keeps the images a faulted request finished', async () => {
+      await submitBatch(3)
+      horde.finish('horde-1', 1)
+      horde.requests.get('horde-1')!.faulted = true
+
+      await poll()
+
+      expect(await savedImages()).toHaveLength(1)
+      expect(app.cache.getPendingJob('horde-1')).toMatchObject({
+        jobStatus: JobStatus.Error,
+        batchSize: 2
+      })
+      expect(app.cache.getPendingJob('horde-1').errorMessage).toContain(
+        '2 failed on the worker'
+      )
+    })
+
+    it('counts images the Horde never returned as missing', async () => {
+      await submitBatch(3)
+      horde.finish('horde-1', 2)
+      // Done, but with fewer images than requested.
+      horde.requests.get('horde-1')!.n = 2
+
+      await poll()
+
+      expect(await savedImages()).toHaveLength(2)
+      expect(app.cache.getPendingJob('horde-1')).toMatchObject({
+        jobStatus: JobStatus.Error,
+        batchSize: 1
+      })
+      expect(app.cache.getPendingJob('horde-1').errorMessage).toContain(
+        '1 not returned by AI Horde'
+      )
+    })
+
+    it('keeps retrying an image that fails to download, then saves it', async () => {
+      await submitBatch(2)
+      horde.finishAll('horde-1')
+      mockImages.validUrls = new Set(['https://r2.example.com/horde-1-0.webp'])
+
+      await poll()
+
+      expect(await savedImages()).toHaveLength(1)
+      expect(app.cache.getPendingJob('horde-1').jobStatus).not.toBe(
+        JobStatus.Error
+      )
+
+      mockImages.validUrls = null
+      await poll()
+
+      expect(await savedImages()).toHaveLength(2)
+      expect(app.cache.getPendingJob('horde-1')).toBeUndefined()
+    })
+
+    it('gives up on an image that still fails to download after two minutes', async () => {
+      await submitBatch(2)
+      horde.finishAll('horde-1')
+      mockImages.validUrls = new Set(['https://r2.example.com/horde-1-0.webp'])
+      await poll()
+
+      advance(2 * 60 * 1000)
+      await poll()
+
+      expect(await savedImages()).toHaveLength(1)
+      expect(app.cache.getPendingJob('horde-1')).toMatchObject({
+        jobStatus: JobStatus.Error,
+        batchSize: 1
+      })
+      expect(app.cache.getPendingJob('horde-1').errorMessage).toContain(
+        '1 failed to download'
+      )
+    })
+
+    it('does not save an image another tab already saved', async () => {
+      await submitBatch(2)
+      horde.finishAll('horde-1')
+      await app.dexie.completed.add({
+        jobId: 'horde-1-img-0',
+        timestamp: Date.now()
+      })
+
+      await poll()
+
+      const saved = await savedImages()
+      expect(saved.map((image: any) => image.jobId)).toEqual([
+        'horde-1-img-0',
+        'horde-1-img-1'
+      ])
+      expect(app.cache.getPendingJob('horde-1')).toBeUndefined()
+    })
+
+    it('saves the same images once when two tabs poll together', async () => {
+      await submitBatch(3)
+      horde.finishAll('horde-1')
+      const job = app.cache.getPendingJob('horde-1')
+
+      advance(20000)
+      await Promise.all([
+        app.batchJobs.checkBatchJob({ ...job }),
+        app.batchJobs.checkBatchJob({ ...job })
+      ])
+
+      expect(await savedImages()).toHaveLength(3)
+      await waitFor(async () => {
+        expect(await app.dexie.pending.count()).toBe(3)
+      })
+    })
+
+    it('keeps the request when storage is full, then saves it', async () => {
+      await submitBatch(2)
+      horde.finishAll('horde-1')
+      const write = jest
+        .spyOn(app.dexie.completed, 'put')
+        .mockRejectedValueOnce(
+          new DOMException('Storage full', 'QuotaExceededError')
+        )
+
+      expect(await poll()).toEqual({ success: false })
+      write.mockRestore()
+      expect(app.cache.getPendingJob('horde-1')).toBeTruthy()
+      expect(app.appStore.appInfoStore.state.storageQuotaLimit).toBe(true)
+
+      app.appStore.setStorageQuotaLimit(false)
+      await poll()
+
+      expect(await savedImages()).toHaveLength(2)
+      expect(horde.submissions).toHaveLength(1)
+    })
+
+    it('waits a minute before failing a request the Horde does not know', async () => {
+      await submitBatch(2)
+      horde.requests.get('horde-1')!.gone = true
+
+      await poll()
+      expect(app.cache.getPendingJob('horde-1').jobStatus).not.toBe(
+        JobStatus.Error
+      )
+
+      advance(60 * 1000)
+      await poll()
+      expect(app.cache.getPendingJob('horde-1')).toMatchObject({
+        jobStatus: JobStatus.Error,
+        batchSize: 2
+      })
+    })
+
+    it('keeps saved images when the Horde drops a part-finished request', async () => {
+      await submitBatch(3)
+      horde.finish('horde-1', 1)
+      await poll()
+      horde.requests.get('horde-1')!.gone = true
+
+      await poll()
+
+      expect(await savedImages()).toHaveLength(1)
+      expect(app.cache.getPendingJob('horde-1')).toMatchObject({
+        jobStatus: JobStatus.Error,
+        batchSize: 2
+      })
+    })
+
+    it('saves finished images when a batch is cancelled', async () => {
+      await submitBatch(3)
+      horde.finish('horde-1', 1)
+      await poll()
+      horde.finish('horde-1', 1)
+
+      await app.batchJobs.cancelPendingJob(app.cache.getPendingJob('horde-1'))
+
+      expect(horde.deletes).toEqual(['horde-1'])
+      expect(await savedImages()).toHaveLength(2)
+      expect(app.cache.getPendingJob('horde-1')).toBeUndefined()
+      await waitFor(async () => {
+        const rows = await app.dexie.pending.toArray()
+        expect(rows.map((row: any) => row.jobId).sort()).toEqual([
+          'horde-1-img-0',
+          'horde-1-img-1'
+        ])
+      })
+    })
+
+    it('deletes only the chosen image of a batch', async () => {
+      await submitBatch(3)
+      horde.finishAll('horde-1')
+      await poll()
+
+      await app.database.deleteCompletedImage('horde-1-img-1')
+
+      expect((await savedImages()).map((image: any) => image.jobId)).toEqual([
+        'horde-1-img-0',
+        'horde-1-img-2'
+      ])
+    })
+
+    it('rerolls an image from a batch as a single-image request', async () => {
+      await submitBatch(2)
+      horde.finishAll('horde-1')
+      await poll()
+      const [image] = await savedImages()
+
+      await app.pendingUtils.createPendingRerollJob({
+        ...image,
+        jobStatus: JobStatus.Waiting,
+        // As if built from a stale request row.
+        batchSize: 2,
+        batchSavedIds: ['x']
+      })
+      await app.controller.fetchPendingImageJobs()
+      const reroll = allCached().find(
+        (job) => job.jobStatus === JobStatus.Waiting
+      )
+
+      expect(reroll.batchSize).toBeUndefined()
+      expect(reroll.batchSavedIds).toBeUndefined()
+      expect(reroll.hordeRequestId).toBeUndefined()
+      await submitAll()
+      expect(horde.submissions[1].params.n).toBe(1)
+    })
+
+    it('favorites only the chosen image of a batch', async () => {
+      await submitBatch(2)
+      horde.finishAll('horde-1')
+      await poll()
+
+      await app.database.updateCompletedJobByJobId('horde-1-img-0', {
+        favorited: true
+      })
+
+      const saved = await savedImages()
+      expect(saved.map((image: any) => Boolean(image.favorited))).toEqual([
+        true,
+        false
+      ])
+    })
+  })
+})

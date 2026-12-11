@@ -22,7 +22,8 @@ import {
   getPendingJob,
   updatePendingJobV2
 } from 'app/_controllers/pendingJobsCache'
-import { deletePendingJobFromApi } from 'app/_api/deletePendingJobFromApi'
+import { cancelPendingJob } from 'app/_utils/batchJobs'
+import { isBatchRequest } from 'app/_utils/batchRequests'
 import {
   IconAlertTriangle,
   IconHeart,
@@ -71,17 +72,9 @@ const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
     })
   }
 
-  const hideFromPending = (jobId: string, jobStatus: JobStatus, e: any) => {
+  const hideFromPending = (job: any, e: any) => {
     e.stopPropagation()
-
-    const serverHasJob =
-      jobStatus === JobStatus.Queued || jobStatus === JobStatus.Processing
-
-    if (serverHasJob) {
-      deletePendingJobFromApi(jobId)
-    }
-
-    deletePendingJob(jobId)
+    cancelPendingJob(job)
   }
 
   const loadImage = useCallback(async () => {
@@ -156,9 +149,7 @@ const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
         )}
         <div
           className={styles.CloseButton}
-          onClick={(e) =>
-            hideFromPending(imageJob.jobId, imageJob.jobStatus, e)
-          }
+          onClick={(e) => hideFromPending(imageJob, e)}
         >
           <IconX color="white" stroke={1} />
         </div>
@@ -238,6 +229,13 @@ const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
                 {!imageJob.wait_time && <div>(Finishing up generation)</div>}
               </>
             )}
+            {isBatchRequest(imageJob) &&
+              imageJob.jobStatus !== JobStatus.Error && (
+                <div>
+                  {imageJob.batchSavedIds?.length ?? 0} of {imageJob.batchSize}{' '}
+                  images saved
+                </div>
+              )}
             {imageJob.jobStatus === JobStatus.Error && (
               <>
                 <div className="font-[700]">Error</div>

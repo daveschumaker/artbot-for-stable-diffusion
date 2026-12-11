@@ -6,6 +6,7 @@ import AppSettings from './AppSettings'
 import { Lora, TextualInversion } from '_types/horde'
 import { castTiInject } from 'app/_utils/hordeUtils'
 import { normalizeDenoisingStrength } from 'app/_utils/denoisingStrength'
+import { requestedImageCount } from 'app/_utils/batchRequests'
 
 export interface IApiParams {
   prompt: string
@@ -27,6 +28,7 @@ export interface IApiParams {
 }
 
 export interface IArtBotImageDetails {
+  batchSize?: number
   cfg_scale: number
   clipskip: number
   control_type?: string
@@ -165,7 +167,9 @@ class ImageParamsForApi {
         karras,
         hires_fix: hires,
         clip_skip: clipskip,
-        n: 1
+        // Never numImages: on single-image rows it is the size of the whole
+        // submission, not of this request.
+        n: requestedImageCount(imageDetails)
       },
       nsfw: allowNsfw, // Use workers that allow NSFW images
       censor_nsfw: !allowNsfw, // Show user NSFW images if created

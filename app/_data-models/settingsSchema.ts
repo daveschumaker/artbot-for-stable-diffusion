@@ -9,6 +9,7 @@ export interface SettingsValues {
   imageDownloadFormat: 'jpg' | 'png' | 'webp'
   imagesPerPage: number
   maxConcurrency: number
+  batchImageRequests: boolean
   useTrusted: boolean
   slow_workers: boolean
   allowNsfwImages: boolean
@@ -30,6 +31,7 @@ export const SETTINGS_DEFAULTS: SettingsValues = {
   imageDownloadFormat: 'jpg',
   imagesPerPage: 50,
   maxConcurrency: 5,
+  batchImageRequests: false,
   useTrusted: true,
   slow_workers: true,
   allowNsfwImages: false,

@@ -1,24 +1,39 @@
 import { clientHeader, getApiHostServer } from 'app/_utils/appUtils'
 
-export const deletePendingJobFromApi = async (jobId: string) => {
+/**
+ * Cancels a request on the Horde. `data` is the Horde's final status for the
+ * request, including generations that finished before it was cancelled, or
+ * null if it couldn't be read.
+ */
+export const deletePendingJobFromApi = async (
+  jobId: string
+): Promise<{ success: boolean; data?: any }> => {
   if (!jobId) {
     return {
       success: false
     }
   }
 
+  let data = null
   try {
-    await fetch(`${getApiHostServer()}/api/v2/generate/status/${jobId}`, {
-      method: 'DELETE',
-      headers: {
-        'Client-Agent': clientHeader()
+    const res = await fetch(
+      `${getApiHostServer()}/api/v2/generate/status/${jobId}`,
+      {
+        method: 'DELETE',
+        headers: {
+          'Client-Agent': clientHeader()
+        }
       }
-    })
+    )
+    if (res?.ok) {
+      data = await res.json()
+    }
   } catch (err) {
     console.log(`Warning: Unable to send delete image request. API offline?`)
-  } finally {
-    return {
-      success: true
-    }
+  }
+
+  return {
+    success: true,
+    data
   }
 }

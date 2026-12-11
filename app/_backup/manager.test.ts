@@ -537,6 +537,62 @@ it('keeps distinct images sharing a generation job ID during legacy array recove
   target.close()
 })
 
+// Images from a batched Horde request (params.n > 1): one row per image, each
+// with its own jobId, sharing hordeRequestId and parentJobId.
+const batchedImages = [0, 1, 2].map((index) => ({
+  jobId: `generation-${index}`,
+  hordeImageId: `generation-${index}`,
+  hordeRequestId: 'batch-request',
+  batchIndex: index,
+  parentJobId: 'one-submission',
+  numImages: 3,
+  seed: String(1000 + index),
+  base64String: `image-${index}`,
+  favorited: index === 1
+}))
+
+it('restores every image of a batched request from a multipart backup', async () => {
+  const store = () =>
+    source.transaction('completed', 'readwrite').objectStore('completed')
+  for (const [index, image] of batchedImages.entries())
+    await request(store().put({ id: 10 + index, ...image }))
+
+  const prepared = await manager.prepare()
+  const restored = await manager.restore(await manager.files(prepared.id))
+
+  expect(restored.verified).toBe(true)
+  const db = await request(indexedDB.open(manager.activeDatabase))
+  const rows: any[] = await request(
+    db.transaction('completed').objectStore('completed').getAll()
+  )
+  expect(rows.filter((row) => row.hordeRequestId)).toEqual(
+    batchedImages.map((image, index) => ({ id: 10 + index, ...image }))
+  )
+  db.close()
+})
+
+it('recovers every image of a batched request from a legacy array', async () => {
+  const result = await manager.restore([
+    new Blob([JSON.stringify([...batchedImages, batchedImages[0]])])
+  ])
+
+  expect(result).toMatchObject({ recovered: 3, duplicates: 1 })
+  const target = await request(indexedDB.open(result.database))
+  const rows: any[] = await request(
+    target.transaction('completed').objectStore('completed').getAll()
+  )
+  expect(
+    rows
+      .filter((row) => row.hordeRequestId)
+      .map((row) => [row.jobId, row.batchIndex, row.base64String])
+  ).toEqual([
+    ['generation-0', 0, 'image-0'],
+    ['generation-1', 1, 'image-1'],
+    ['generation-2', 2, 'image-2']
+  ])
+  target.close()
+})
+
 it.each(['PromptInputSettings', 'appConfig'])(
   'activates and rolls back large %s without doubling localStorage usage',
   async (preferenceKey) => {

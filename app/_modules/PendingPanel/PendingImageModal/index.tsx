@@ -15,9 +15,8 @@ import Linker from 'app/_components/Linker'
 import clsx from 'clsx'
 import styles from './pendingImageModal.module.css'
 import { Button } from 'app/_components/Button'
-import { deletePendingJobFromApi } from 'app/_api/deletePendingJobFromApi'
+import { cancelPendingJob } from 'app/_utils/batchJobs'
 import {
-  deletePendingJob,
   getPendingJob,
   updatePendingJobV2
 } from 'app/_controllers/pendingJobsCache'
@@ -46,10 +45,6 @@ export default function PendingImageModal({
 }) {
   const [pendingJob] = useState<any>(getPendingJob(imageDetails.jobId))
 
-  const serverHasJob =
-    imageDetails?.jobStatus === JobStatus.Queued ||
-    imageDetails?.jobStatus === JobStatus.Processing
-
   const handleRetryJob = async () => {
     updatePendingJobV2(
       Object.assign({}, imageDetails, { jobStatus: JobStatus.Waiting })
@@ -58,11 +53,7 @@ export default function PendingImageModal({
   }
 
   const handleDeleteJob = async () => {
-    if (serverHasJob) {
-      deletePendingJobFromApi(imageDetails.jobId)
-    }
-
-    deletePendingJob(imageDetails.jobId)
+    await cancelPendingJob(imageDetails)
     handleClose()
   }
 
