@@ -178,13 +178,14 @@ const savedInput = (page: Page) =>
     return row?.setting
   })
 
-const drawMask = async (page: Page) => {
+const drawMask = async (page: Page, relativeY = 0.5) => {
   const canvas = page.locator('#canvas_mask')
   await expect(canvas).toBeVisible()
   const box = (await canvas.boundingBox())!
-  await page.mouse.move(box.x + box.width / 4, box.y + box.height / 2)
+  const y = box.y + box.height * relativeY
+  await page.mouse.move(box.x + box.width / 4, y)
   await page.mouse.down()
-  await page.mouse.move(box.x + (box.width * 3) / 4, box.y + box.height / 2, {
+  await page.mouse.move(box.x + (box.width * 3) / 4, y, {
     steps: 10
   })
   await page.mouse.up()
@@ -252,6 +253,62 @@ test('only the open inpainting editor exports a mask after a stroke', async ({
   expect(data[(128 * info.width + 128) * info.channels]).toBe(255)
   expect(data[(32 * info.width + 32) * info.channels]).toBe(0)
 })
+
+for (const direction of ['left', 'top'] as const) {
+  test(`outpainting keeps the ${direction} edge aligned through edits and history`, async ({
+    page
+  }) => {
+    const horde = await mockBackend(page)
+    await openImg2Img(page)
+    await upload(page)
+    await page.getByRole('button', { name: 'Use Inpaint' }).click()
+    const canvas = page.locator('#canvas_mask')
+    await expect(canvas).toHaveJSProperty('width', 256)
+    await drawMask(page)
+    const editor = page.locator('#canvas-wrapper').locator('..')
+    await editor.locator('.tabler-icon-settings').click()
+    await page.getByText('Outpainting options', { exact: true }).click()
+    await editor
+      .locator(`.tabler-icon-arrow-${direction === 'top' ? 'up' : 'left'}`)
+      .click()
+
+    const dx = direction === 'left' ? 64 : 0
+    const dy = direction === 'top' ? 64 : 0
+    const width = 256 + dx
+    const height = 256 + dy
+    const oldStroke = { x: 80 + dx, y: 128 + dy }
+    const alpha = (x: number, y: number) =>
+      canvas.evaluate(
+        (node: HTMLCanvasElement, p) =>
+          node.getContext('2d')!.getImageData(p.x, p.y, 1, 1).data[3],
+        { x, y }
+      )
+    await editor.locator('.tabler-icon-arrow-back-up').click()
+    await expect.poll(() => alpha(oldStroke.x, oldStroke.y)).toBe(0)
+    expect(await alpha(16, 16)).toBe(255)
+    await editor.locator('.tabler-icon-arrow-forward-up').click()
+    await expect.poll(() => alpha(oldStroke.x, oldStroke.y)).toBe(255)
+    await drawMask(page, 0.75)
+    await submit(page)
+    const request = await expectSubmission(horde)
+    expect(request.source_processing).toBe('inpainting')
+    expect(await decode(request.source_image).metadata()).toMatchObject({
+      width,
+      height
+    })
+    const { data, info } = await decode(request.source_mask)
+      .greyscale()
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+    expect(info).toMatchObject({ width, height })
+    const pixel = (x: number, y: number) =>
+      data[(y * width + x) * info.channels]
+    expect(pixel(16, 16)).toBe(255)
+    expect(pixel(oldStroke.x, oldStroke.y)).toBe(255)
+    expect(pixel(width / 2, height * 0.75)).toBe(255)
+    expect(pixel(96, 96)).toBe(0)
+  })
+}
 
 test('saved img2img input is unchanged when the create page loads', async ({
   page

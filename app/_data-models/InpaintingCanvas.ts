@@ -13,11 +13,20 @@ import { SourceProcessing } from '_types/horde'
 import DefaultPromptInput from './DefaultPromptInput'
 import { inferMimeTypeFromBase64 } from 'app/_utils/imageUtils'
 
+type Edge = 'top' | 'bottom' | 'left' | 'right'
+const maskOverlap = 4
+
+interface MaskSnapshot {
+  png: string
+  origin: Point
+}
+
 class InpaintingCanvas {
   private readonly signal: AbortSignal
   setInput: (data: Partial<DefaultPromptInput>) => void
-  private undoStack: string[] = []
-  private redoStack: string[] = []
+  private undoStack: MaskSnapshot[] = []
+  private redoStack: MaskSnapshot[] = []
+  private origin: Point = { x: 0, y: 0 }
 
   private brushSize: number = 20
   private imageCanvas: HTMLCanvasElement
@@ -27,8 +36,8 @@ class InpaintingCanvas {
   private maskCtx: CanvasRenderingContext2D
   private isEraseMode: boolean = false
 
-  private originalWidth: number
-  private originalHeight: number
+  private sourceWidth: number
+  private sourceHeight: number
 
   constructor(options: InpaintingCanvasOptions) {
     this.signal = options.signal
@@ -48,8 +57,8 @@ class InpaintingCanvas {
     // this.maskCanvas.style.zIndex = '100'
     this.maskCanvas.style.cursor = 'crosshair'
 
-    this.originalWidth = 0
-    this.originalHeight = 0
+    this.sourceWidth = 0
+    this.sourceHeight = 0
 
     this.imageCanvas.parentElement?.appendChild(this.maskCanvas)
 
@@ -61,8 +70,11 @@ class InpaintingCanvas {
     this.setInput = options.setInput
   }
 
-  private captureCanvasState(): string {
-    return this.maskCanvas.toDataURL()
+  private captureCanvasState(): MaskSnapshot {
+    return {
+      png: this.maskCanvas.toDataURL(),
+      origin: this.origin
+    }
   }
 
   static outputMask(base64: string): Promise<string> {
@@ -216,73 +228,53 @@ class InpaintingCanvas {
     canvas.addEventListener('lostpointercapture', finish, options)
   }
 
-  expandCanvas(
-    direction: 'top' | 'bottom' | 'left' | 'right',
-    pixels: number
-  ): void {
-    // Helper function to expand and fill a canvas
-    const expandAndFill = (
-      canvas: HTMLCanvasElement,
-      ctx: CanvasRenderingContext2D,
-      fillColor: string
-    ) => {
-      // Create a temporary canvas and copy the current content
-      const tempCanvas = document.createElement('canvas')
-      tempCanvas.width = canvas.width
-      tempCanvas.height = canvas.height
-      const tempCtx = tempCanvas.getContext('2d')!
-      tempCtx.drawImage(canvas, 0, 0)
+  private expandLayer(
+    ctx: CanvasRenderingContext2D,
+    direction: Edge,
+    pixels: number,
+    fillColor: string,
+    overlap = 0
+  ) {
+    const canvas = ctx.canvas
+    const previous = document.createElement('canvas')
+    previous.width = canvas.width
+    previous.height = canvas.height
+    previous.getContext('2d')!.drawImage(canvas, 0, 0)
 
-      // Adjust the size of the original canvas
-      let overlap = canvas === this.maskCanvas ? 4 : 0
+    if (direction === 'left' || direction === 'right') canvas.width += pixels
+    else canvas.height += pixels
+    ctx.drawImage(
+      previous,
+      direction === 'left' ? pixels : 0,
+      direction === 'top' ? pixels : 0
+    )
+    this.fillCanvas({
+      ctx,
+      direction,
+      expandedCanvas: canvas,
+      fillColor,
+      pixels,
+      overlap
+    })
+  }
 
-      switch (direction) {
-        case 'top':
-          canvas.height += pixels
-          ctx.drawImage(tempCanvas, 0, pixels)
-          ctx.fillStyle = fillColor
-          ctx.fillRect(0, 0, canvas.width, pixels + overlap)
-          break
-        case 'bottom':
-          canvas.height += pixels
-          ctx.drawImage(tempCanvas, 0, 0)
-          ctx.fillStyle = fillColor
-          ctx.fillRect(
-            0,
-            canvas.height - pixels - overlap,
-            canvas.width,
-            pixels + overlap
-          )
-          break
-        case 'left':
-          canvas.width += pixels
-          ctx.drawImage(tempCanvas, pixels, 0)
-          ctx.fillStyle = fillColor
-          ctx.fillRect(0, 0, pixels + overlap, canvas.height)
-          break
-        case 'right':
-          canvas.width += pixels
-          ctx.drawImage(tempCanvas, 0, 0)
-          ctx.fillStyle = fillColor
-          ctx.fillRect(
-            canvas.width - pixels - overlap,
-            0,
-            pixels + overlap,
-            canvas.height
-          )
-          break
-      }
-    }
-
-    // Expand and fill the imageCanvas with red
-    expandAndFill(
-      this.imageCanvas,
+  expandCanvas(direction: Edge, pixels: number): void {
+    this.expandLayer(
       this.imageCtx,
+      direction,
+      pixels,
       this.getAverageColor(this.imageCanvas)
     )
+    this.expandLayer(this.maskCtx, direction, pixels, 'white', maskOverlap)
+    this.origin = {
+      x: this.origin.x + (direction === 'left' ? pixels : 0),
+      y: this.origin.y + (direction === 'top' ? pixels : 0)
+    }
 
-    // Expand and fill the maskCanvas with green
-    expandAndFill(this.maskCanvas, this.maskCtx, 'rgba(255, 255, 255, 1)')
+    // Expansion publishes this raster as the new source, even when the editor
+    // originally downscaled a large upload. Later masks must match that source.
+    this.sourceWidth = this.imageCanvas.width
+    this.sourceHeight = this.imageCanvas.height
 
     this.setInput({
       source_image: this.exportImageCanvasToBase64(),
@@ -358,22 +350,15 @@ class InpaintingCanvas {
   }
 
   exportMaskToBase64(): string {
-    // Create a temporary canvas with original dimensions
+    // Match the currently saved source, which can be larger than the editing canvas.
     const tempCanvas = document.createElement('canvas')
-    tempCanvas.width = this.originalWidth
-    tempCanvas.height = this.originalHeight
+    tempCanvas.width = this.sourceWidth
+    tempCanvas.height = this.sourceHeight
 
     const ctx = tempCanvas.getContext('2d')
     if (!ctx) throw new Error('Failed to get 2d context')
 
-    // Draw the maskCanvas onto the temporary canvas with original dimensions
-    ctx.drawImage(
-      this.maskCanvas,
-      0,
-      0,
-      this.originalWidth,
-      this.originalHeight
-    )
+    ctx.drawImage(this.maskCanvas, 0, 0, this.sourceWidth, this.sourceHeight)
 
     // Convert the temporary canvas to base64
     // Use png as webp transparency support can vary with browsers
@@ -453,8 +438,8 @@ class InpaintingCanvas {
     await image.decode()
     if (this.signal.aborted) return
 
-    this.originalWidth = image.width
-    this.originalHeight = image.height
+    this.sourceWidth = image.width
+    this.sourceHeight = image.height
     const width = Math.min(image.width, 3072)
     const height = width * (image.height / image.width)
     this.imageCanvas.width = this.maskCanvas.width = width
@@ -546,7 +531,7 @@ class InpaintingCanvas {
     this.restoreHistory(lastState!)
   }
 
-  private restoreHistory(state: string) {
+  private restoreHistory(state: MaskSnapshot) {
     const img = new Image()
     img.onload = () => {
       if (this.signal.aborted) return
@@ -557,10 +542,28 @@ class InpaintingCanvas {
         this.maskCanvas.width,
         this.maskCanvas.height
       )
-      this.maskCtx.drawImage(img, 0, 0)
+      // A snapshot made before expansion belongs at the shifted image origin.
+      const left = this.origin.x - state.origin.x
+      const top = this.origin.y - state.origin.y
+      this.maskCtx.drawImage(img, left, top)
+      const fillNewEdge = (direction: Edge, pixels: number) => {
+        if (pixels > 0)
+          this.fillCanvas({
+            ctx: this.maskCtx,
+            direction,
+            expandedCanvas: this.maskCanvas,
+            fillColor: 'white',
+            pixels,
+            overlap: maskOverlap
+          })
+      }
+      fillNewEdge('left', left)
+      fillNewEdge('top', top)
+      fillNewEdge('right', this.maskCanvas.width - left - img.width)
+      fillNewEdge('bottom', this.maskCanvas.height - top - img.height)
       this.setInput({ source_mask: this.exportMaskToBase64() })
     }
-    img.src = state
+    img.src = state.png
   }
 }
 
