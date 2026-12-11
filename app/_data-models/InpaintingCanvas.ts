@@ -12,6 +12,13 @@ interface Point {
 import { SourceProcessing } from '_types/horde'
 import DefaultPromptInput from './DefaultPromptInput'
 import { inferMimeTypeFromBase64 } from 'app/_utils/imageUtils'
+import { storeCanvas } from 'app/_store/canvasStore'
+
+export const clearedInpaintingMask = {
+  maskData: null,
+  source_mask: '',
+  source_processing: SourceProcessing.Img2Img
+} satisfies Partial<DefaultPromptInput>
 
 type Edge = 'top' | 'bottom' | 'left' | 'right'
 const maskOverlap = 4
@@ -26,6 +33,7 @@ class InpaintingCanvas {
   setInput: (data: Partial<DefaultPromptInput>) => void
   private undoStack: MaskSnapshot[] = []
   private redoStack: MaskSnapshot[] = []
+  private historyVersion = 0
   private origin: Point = { x: 0, y: 0 }
 
   private brushSize: number = 20
@@ -138,19 +146,12 @@ class InpaintingCanvas {
   }
 
   clearMaskCanvas = (): void => {
-    // Get the context of the maskCanvas
-    const maskCtx = this.maskCanvas.getContext('2d')
-
-    if (!maskCtx) {
-      throw new Error('Failed to get 2d context for maskCanvas')
-    }
-
-    // Clear the entire maskCanvas by setting its pixels to be transparent
-    maskCtx?.clearRect(0, 0, this.maskCanvas.width, this.maskCanvas.height)
-
-    this.setInput({
-      source_mask: ''
-    })
+    this.maskCtx.clearRect(0, 0, this.maskCanvas.width, this.maskCanvas.height)
+    this.undoStack = []
+    this.redoStack = []
+    this.historyVersion++
+    storeCanvas('maskLayer', null)
+    this.setInput(clearedInpaintingMask)
   }
 
   download = (base64Data: string, fileName = 'test') => {
@@ -221,7 +222,10 @@ class InpaintingCanvas {
       pointerId = null
       if (!painted) return
       this.redoStack = []
-      this.setInput({ source_mask: this.exportMaskToBase64() })
+      this.setInput({
+        source_mask: this.exportMaskToBase64(),
+        source_processing: SourceProcessing.InPainting
+      })
     }
     canvas.addEventListener('pointerup', finish, options)
     canvas.addEventListener('pointercancel', finish, options)
@@ -532,9 +536,10 @@ class InpaintingCanvas {
   }
 
   private restoreHistory(state: MaskSnapshot) {
+    const version = this.historyVersion
     const img = new Image()
     img.onload = () => {
-      if (this.signal.aborted) return
+      if (this.signal.aborted || version !== this.historyVersion) return
       this.maskCtx.globalCompositeOperation = 'source-over'
       this.maskCtx.clearRect(
         0,

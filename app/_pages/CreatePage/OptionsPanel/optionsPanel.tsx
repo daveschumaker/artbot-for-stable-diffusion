@@ -17,6 +17,8 @@ import { useInput } from 'app/_modules/InputProvider/context'
 import PromptInputSettings from 'app/_data-models/PromptInputSettings'
 import InpaintingEditor from 'app/_modules/InpaintingEditor'
 import DefaultPromptInput from 'app/_data-models/DefaultPromptInput'
+import { clearedInpaintingMask } from 'app/_data-models/InpaintingCanvas'
+import { storeCanvas } from 'app/_store/canvasStore'
 
 interface Props {
   setErrors: any
@@ -113,14 +115,11 @@ const OptionsPanel = ({ setErrors }: Props) => {
             handleRemoveClick={async () => {
               await PromptInputSettings.updateSavedInput_NON_DEBOUNCED({
                 ...input,
-                source_mask: '',
-                source_processing: SourceProcessing.Img2Img
+                ...clearedInpaintingMask
               })
 
-              setInput({
-                source_mask: '',
-                source_processing: SourceProcessing.Img2Img
-              })
+              storeCanvas('maskLayer', null)
+              setInput(clearedInpaintingMask)
             }}
           />
         )}

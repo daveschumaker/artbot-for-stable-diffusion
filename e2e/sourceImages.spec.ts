@@ -434,6 +434,10 @@ test.describe('actions on a saved image', () => {
       denoising_strength: denoisingStrength,
       maskData
     })
+    await copyGallerySettings(page)
+  }
+
+  const copyGallerySettings = async (page: Page) => {
     await page
       .locator('.szh-menu-button')
       .filter({ has: page.locator('.tabler-icon-copy') })
@@ -442,6 +446,76 @@ test.describe('actions on a saved image', () => {
       .getByRole('menuitem', { name: 'Use all settings from this image' })
       .click()
     await page.waitForURL(/\/create\?edit=true/)
+  }
+
+  for (const action of ['Clear mask', 'Remove inpainting']) {
+    test(`${action} keeps a reused mask cleared after reload`, async ({
+      page
+    }) => {
+      const horde = await mockBackend(page)
+      const layer = JSON.stringify({
+        background: 'black',
+        objects: [
+          {
+            type: 'Rect',
+            left: 0,
+            top: 0,
+            width: 64,
+            height: 128,
+            fill: 'white'
+          }
+        ]
+      })
+      await reuseSettings(page, layer)
+      await expect
+        .poll(async () => (await savedInput(page))?.source_mask)
+        .toBeTruthy()
+
+      const showMask = async () => {
+        await page.getByText('Inpainting', { exact: true }).last().click()
+        const canvas = page.locator('#canvas_mask')
+        await expect(canvas).toBeVisible()
+        await expect
+          .poll(() =>
+            canvas.evaluate(
+              (node: HTMLCanvasElement) =>
+                node.getContext('2d')!.getImageData(30, 64, 1, 1).data[0]
+            )
+          )
+          .toBeGreaterThan(240)
+      }
+
+      if (action === 'Clear mask') {
+        await showMask()
+        await page
+          .locator('#canvas-wrapper')
+          .locator('..')
+          .locator('.tabler-icon-settings')
+          .click()
+        await page.getByText(action, { exact: true }).click()
+        await page
+          .getByRole('dialog')
+          .getByRole('button', { name: 'Delete', exact: true })
+          .click()
+      } else {
+        await page.getByRole('button', { name: action, exact: true }).click()
+      }
+
+      await expect
+        .poll(async () => (await savedInput(page))?.source_mask)
+        .toBe('')
+      await page.reload()
+      await page.getByTitle('Create new image').first().click()
+      const request = await expectSubmission(horde)
+      expect(request.source_processing).toBe('img2img')
+      expect(request.source_mask).toBeUndefined()
+      expect(request.source_image).toBe(savedImage.base64String)
+
+      await page.goto(`/artbot/image/${savedImage.jobId}`)
+      await page.getByAltText(savedImage.prompt).first().waitFor()
+      await copyGallerySettings(page)
+      await showMask()
+    })
   }
 
   for (const mode of ['img2img', 'inpainting'] as const) {
