@@ -23,6 +23,7 @@ export enum Common {
 export interface CreateImageJob {
   allowNsfw?: boolean
   base64String?: string
+  batchSize?: number
   canvasData?: any
   canvasStore?: any
   cfg_scale: number

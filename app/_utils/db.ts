@@ -538,6 +538,21 @@ export const addPendingJobToDexie = async (jobDetails: CreateImageRequest) => {
   }
 }
 
+/**
+ * Adds a finished image from a batched request to the pending table, so the
+ * pending page shows one card per image as it does for single requests.
+ * Returns the stored row: the existing one if another tab added it first.
+ */
+export const addDonePendingImage = async (row: Record<string, any>) =>
+  db.transaction('rw', db.pending, async () => {
+    const existing = await db.pending.where('jobId').equals(row.jobId).first()
+    if (existing) return existing
+    const copy = { ...row }
+    delete copy.id
+    const id = await db.pending.add(copy)
+    return { ...copy, id }
+  })
+
 export const updatePendingJobInDexie = async (
   tableId: number,
   updatedObject: any

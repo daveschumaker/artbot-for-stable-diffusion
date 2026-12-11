@@ -26,7 +26,8 @@ const apiCooldown = (timeoutMs: number = 15000) => {
   }, timeoutMs)
 }
 
-const fetchImageFromUrl = async (imgUrl: string) => {
+/** Downloads a generation's R2 image. Resolves to raw base64, or false. */
+export const fetchImageFromUrl = async (imgUrl: string) => {
   try {
     if (!isValidHttpUrl(imgUrl)) return false
 

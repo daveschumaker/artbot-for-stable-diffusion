@@ -7,6 +7,36 @@ import { SourceProcessing } from './promptUtils'
 import { setPendingJob } from 'app/_controllers/pendingJobsCache'
 import AppSettings from 'app/_data-models/AppSettings'
 import { addPendingJobToDexie } from './db'
+import { needsPerImageRequests, splitIntoRequests } from './batchRequests'
+
+const BATCH_FIELDS = [
+  'batchSize',
+  'batchSavedIds',
+  'batchFailures',
+  'batchFinished',
+  'batchProcessing',
+  'batchWaiting',
+  'batchIndex',
+  'hordeRequestId'
+]
+
+const batchingEnabled = () => AppSettings.get('batchImageRequests') === true
+
+const modelTriggerCount = (model: string) =>
+  modelStore?.state?.modelDetails?.[model]?.trigger?.length ?? 0
+
+/**
+ * Queues `numImages` images of one fully resolved request as batched rows:
+ * one pending row per Horde request of up to 20 images.
+ */
+const addBatchedPendingJobs = async (
+  imageParams: CreateImageRequest,
+  numImages: number
+) => {
+  for (const batchSize of splitIntoRequests(numImages)) {
+    await addPendingJobToDexieDb({ ...imageParams, batchSize })
+  }
+}
 
 const addPendingJobToDexieDb = async (imageParams: CreateImageRequest) => {
   // Create a temporary uuid for easier lookups.
@@ -33,6 +63,12 @@ const addPendingJobToDexieDb = async (imageParams: CreateImageRequest) => {
 const cloneImageParams = async (imageParams: CreateImageRequest) => {
   const clonedParams = Object.assign({}, imageParams)
   clonedParams.timestamp = Date.now()
+
+  // Rerolls and edits can start from a batched request or one of its images.
+  // A new row is only batched if createPendingJob decides it should be.
+  for (const field of BATCH_FIELDS) {
+    delete (clonedParams as unknown as Record<string, unknown>)[field]
+  }
 
   const hasImg2ImgMask =
     clonedParams.source_processing === SourceProcessing.Img2Img &&
@@ -130,6 +166,24 @@ export const createPendingJob = async (imageParams: CreateImageRequest) => {
       }
 
       try {
+        const triggerCount = AppSettings.get('modelAutokeywords')
+          ? modelTriggerCount(clonedParams.models[0])
+          : 0
+        if (
+          batchingEnabled() &&
+          !needsPerImageRequests(clonedParams, triggerCount)
+        ) {
+          clonedParams.modelVersion = getModelVersion(clonedParams.models[0])
+          if (AppSettings.get('modelAutokeywords')) {
+            clonedParams.prompt = addTriggerToPrompt({
+              prompt,
+              model: clonedParams.models[0]
+            })
+          }
+          await addBatchedPendingJobs(clonedParams, numImages)
+          continue
+        }
+
         for (let i = 0; i < numImages; i++) {
           if (clonedParams.models[0] === 'random') {
             clonedParams.models = [
@@ -164,6 +218,15 @@ export const createPendingJob = async (imageParams: CreateImageRequest) => {
       } catch (err) {}
     }
 
+    return {
+      success: true
+    }
+  }
+
+  if (batchingEnabled() && !needsPerImageRequests(imageParams)) {
+    clonedParams = await cloneImageParams(imageParams)
+    clonedParams.modelVersion = getModelVersion(clonedParams.models[0])
+    await addBatchedPendingJobs(clonedParams, numImages)
     return {
       success: true
     }

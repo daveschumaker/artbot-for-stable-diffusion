@@ -1,0 +1,352 @@
+/**
+ * Batched AI Horde requests (params.n > 1) through the real UI, against a
+ * stateful fake Horde that finishes each request's images on command.
+ */
+import { expect, Page, test } from '@playwright/test'
+import { createTestImage, mockBackend, MODEL } from './helpers'
+
+// A retry would hide duplicate submissions or lost images.
+test.describe.configure({ retries: 0 })
+
+const CORS = { 'access-control-allow-origin': '*' }
+
+interface FakeRequest {
+  n: number
+  finished: number
+  cancelled: boolean
+}
+
+const createHorde = () => {
+  const requests = new Map<string, FakeRequest>()
+  const submissions: any[] = []
+  const deletes: string[] = []
+
+  const generations = (id: string, request: FakeRequest) =>
+    Array.from({ length: request.finished }, (_, index) => ({
+      id: `${id}-img-${index}`,
+      img: `https://r2.example.test/${id}-${index}.webp`,
+      seed: String(5000 + index),
+      model: MODEL,
+      censored: false,
+      state: 'ok',
+      worker_id: 'worker',
+      worker_name: 'worker'
+    }))
+
+  const status = (request: FakeRequest) => {
+    const done = request.cancelled || request.finished >= request.n
+    return {
+      done,
+      faulted: false,
+      finished: request.finished,
+      processing: done ? 0 : 1,
+      waiting: done ? 0 : Math.max(0, request.n - request.finished - 1),
+      restarted: 0,
+      wait_time: done ? 0 : 10,
+      queue_position: 0,
+      is_possible: true,
+      kudos: request.n * 5,
+      shared: false
+    }
+  }
+
+  return {
+    requests,
+    submissions,
+    deletes,
+    finish(id: string, count: number) {
+      const request = requests.get(id)!
+      request.finished = Math.min(request.n, request.finished + count)
+    },
+    finishAll() {
+      for (const request of requests.values()) request.finished = request.n
+    },
+    async install(page: Page) {
+      const imageBytes = await createTestImage()
+      await mockBackend(page)
+      await page.route(/aihorde\.net\/api\/v2\/generate\/async/, (route) => {
+        if (route.request().method() !== 'POST') return route.fallback()
+        const body = route.request().postDataJSON()
+        submissions.push(body)
+        const id = `batch-${submissions.length}`
+        requests.set(id, { n: body.params.n, finished: 0, cancelled: false })
+        return route.fulfill({
+          status: 202,
+          headers: CORS,
+          json: { id, kudos: body.params.n * 5 }
+        })
+      })
+      await page.route(/aihorde\.net\/api\/v2\/generate\/check\//, (route) => {
+        const id = new URL(route.request().url()).pathname.split('/').pop()!
+        const request = requests.get(id)
+        if (!request) return route.fulfill({ status: 404, json: {} })
+        return route.fulfill({ headers: CORS, json: status(request) })
+      })
+      await page.route(
+        /aihorde\.net\/api\/v2\/generate\/status\//,
+        (route) => {
+          const id = new URL(route.request().url()).pathname.split('/').pop()!
+          const request = requests.get(id)
+          if (!request) return route.fulfill({ status: 404, json: {} })
+          if (route.request().method() === 'DELETE') {
+            deletes.push(id)
+            request.cancelled = true
+          }
+          return route.fulfill({
+            headers: CORS,
+            json: {
+              ...status(request),
+              generations: generations(id, request)
+            }
+          })
+        }
+      )
+      await page.route('https://r2.example.test/**', (route) =>
+        route.fulfill({
+          status: 200,
+          headers: CORS,
+          contentType: 'image/webp',
+          body: imageBytes
+        })
+      )
+    }
+  }
+}
+
+const db = (page: Page, script: string) =>
+  page.evaluate(
+    (source) => new Function('db', `return (async () => { ${source} })()`)(
+      (window as any)._artbotDb
+    ),
+    script
+  )
+
+const completedIds = (page: Page) =>
+  db(
+    page,
+    'return (await db.completed.toArray()).map((row) => row.jobId).sort()'
+  ) as Promise<string[]>
+
+const enableBatching = async (page: Page) => {
+  await page.goto('/artbot/settings?panel=generation')
+  const toggle = page.getByLabel('Batch image requests', { exact: true })
+  await expect(toggle).not.toBeChecked()
+  await toggle.click()
+  await expect(toggle).toBeChecked()
+  await page.reload()
+  await expect(
+    page.getByLabel('Batch image requests', { exact: true })
+  ).toBeChecked()
+}
+
+const requestImages = async (page: Page, prompt: string, count: number) => {
+  await page.goto('/artbot/create')
+  await page.waitForLoadState('networkidle')
+  await page.getByPlaceholder('Describe your image').fill(prompt)
+  await page.locator('input[max="200"]:not([type="range"])').fill(String(count))
+  await page.getByTitle('Create new image').first().click()
+}
+
+test('requests several images as one batch and saves each image', async ({
+  page
+}) => {
+  test.setTimeout(90000)
+  // Tall, because gallery and related-image tiles lazy-load into view.
+  await page.setViewportSize({ width: 1280, height: 4000 })
+  const horde = createHorde()
+  await horde.install(page)
+  await enableBatching(page)
+
+  await requestImages(page, 'five foxes in the snow', 5)
+
+  await expect.poll(() => horde.submissions.length).toBe(1)
+  expect(horde.submissions[0].params.n).toBe(5)
+
+  // Images arrive while the rest are still running.
+  horde.finish('batch-1', 2)
+  await expect
+    .poll(() => completedIds(page), { timeout: 30000 })
+    .toEqual(['batch-1-img-0', 'batch-1-img-1'])
+
+  horde.finish('batch-1', 3)
+  await expect
+    .poll(() => completedIds(page), { timeout: 30000 })
+    .toEqual([0, 1, 2, 3, 4].map((index) => `batch-1-img-${index}`))
+  expect(horde.submissions).toHaveLength(1)
+
+  // The pending page shows one finished card per image. Open it from the
+  // menu: a full page load of /pending clears finished cards, for single
+  // images as well.
+  await page.getByRole('link', { name: 'Pending', exact: true }).first().click()
+  await expect(page).toHaveURL(/\/artbot\/pending/)
+  // The list is virtualized, so count rows from the heading and the cache it
+  // renders from.
+  await expect(
+    page.getByRole('heading', { name: 'Image queue: All images (5)' })
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'View' }).first()).toBeVisible()
+  expect(
+    await page.evaluate(() =>
+      (window as any)._artbot
+        .getAllPendingJobs()
+        .map((row: any) => [row.jobId, row.jobStatus])
+        .sort()
+    )
+  ).toEqual([0, 1, 2, 3, 4].map((index) => [`batch-1-img-${index}`, 'done']))
+
+  // Each image opens on its own page, with its siblings as related images.
+  await page.goto('/artbot/image/batch-1-img-3')
+  await expect(page.getByAltText('five foxes in the snow').first()).toBeVisible()
+  await expect(page.getByText('Showing 5 related images')).toBeVisible()
+  await expect(
+    page.locator('a[href="/artbot/image/batch-1-img-0"]').first()
+  ).toBeVisible()
+
+  // The gallery shows all five.
+  await page.goto('/artbot/images')
+  await expect(page.locator('a[href^="/artbot/image/batch-1-img-"]')).toHaveCount(
+    5
+  )
+})
+
+test('a reload in the middle of a batch neither resubmits nor loses images', async ({
+  page
+}) => {
+  test.setTimeout(90000)
+  const horde = createHorde()
+  await horde.install(page)
+  await enableBatching(page)
+
+  await requestImages(page, 'a reloaded batch', 4)
+  await expect.poll(() => horde.submissions.length).toBe(1)
+  horde.finish('batch-1', 1)
+  await expect
+    .poll(() => completedIds(page), { timeout: 30000 })
+    .toEqual(['batch-1-img-0'])
+
+  await page.reload()
+  horde.finishAll()
+
+  await expect
+    .poll(() => completedIds(page), { timeout: 30000 })
+    .toEqual([0, 1, 2, 3].map((index) => `batch-1-img-${index}`))
+  expect(horde.submissions).toHaveLength(1)
+})
+
+test('splits more than 20 images into several batches', async ({ page }) => {
+  test.setTimeout(120000)
+  const horde = createHorde()
+  await horde.install(page)
+  await enableBatching(page)
+
+  await requestImages(page, 'forty five cats', 45)
+
+  await expect
+    .poll(() => horde.submissions.map((body) => body.params.n), {
+      timeout: 30000
+    })
+    .toEqual([20, 20, 5])
+  horde.finishAll()
+
+  await expect
+    .poll(async () => (await completedIds(page)).length, { timeout: 60000 })
+    .toBe(45)
+  expect(new Set(await completedIds(page)).size).toBe(45)
+})
+
+test('two tabs share a batch without submitting it twice', async ({
+  page,
+  context
+}) => {
+  test.setTimeout(90000)
+  const horde = createHorde()
+  await horde.install(page)
+  await enableBatching(page)
+
+  await requestImages(page, 'a batch across two tabs', 6)
+  await expect.poll(() => horde.submissions.length).toBe(1)
+
+  const second = await context.newPage()
+  await horde.install(second)
+  await second.goto('/artbot/pending')
+  await second.bringToFront()
+  horde.finish('batch-1', 3)
+  await page.bringToFront()
+  horde.finishAll()
+
+  await expect
+    .poll(() => completedIds(second), { timeout: 45000 })
+    .toEqual([0, 1, 2, 3, 4, 5].map((index) => `batch-1-img-${index}`))
+  await second.bringToFront()
+  await second.waitForTimeout(3000)
+  expect(horde.submissions).toHaveLength(1)
+  expect(await completedIds(page)).toHaveLength(6)
+})
+
+test('cancelling a batch keeps the images that already finished', async ({
+  page
+}) => {
+  test.setTimeout(90000)
+  const horde = createHorde()
+  await horde.install(page)
+  await enableBatching(page)
+
+  await requestImages(page, 'a cancelled batch', 4)
+  await expect.poll(() => horde.submissions.length).toBe(1)
+  horde.finish('batch-1', 1)
+  await expect
+    .poll(() => completedIds(page), { timeout: 30000 })
+    .toEqual(['batch-1-img-0'])
+  horde.finish('batch-1', 1)
+
+  await page.goto('/artbot/pending')
+  await page.getByRole('button', { name: 'Cancel' }).first().click()
+
+  await expect.poll(() => horde.deletes).toEqual(['batch-1'])
+  await expect
+    .poll(() => completedIds(page), { timeout: 15000 })
+    .toEqual(['batch-1-img-0', 'batch-1-img-1'])
+  await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(0)
+})
+
+test('deleting one image of a batch keeps the others', async ({ page }) => {
+  test.setTimeout(90000)
+  const horde = createHorde()
+  await horde.install(page)
+  await enableBatching(page)
+
+  await requestImages(page, 'three owls', 3)
+  await expect.poll(() => horde.submissions.length).toBe(1)
+  horde.finishAll()
+  await expect
+    .poll(async () => (await completedIds(page)).length, { timeout: 30000 })
+    .toBe(3)
+
+  await page.goto('/artbot/image/batch-1-img-1')
+  await expect(page.getByAltText('three owls').first()).toBeVisible()
+  // The image page's Delete key opens the same confirmation as its trash icon.
+  await page.keyboard.press('Delete')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText('Delete image')).toBeVisible()
+  await dialog.getByRole('button').first().click()
+
+  await expect
+    .poll(() => completedIds(page), { timeout: 15000 })
+    .toEqual(['batch-1-img-0', 'batch-1-img-2'])
+})
+
+test('with batching off, several images are still separate requests', async ({
+  page
+}) => {
+  test.setTimeout(90000)
+  const horde = createHorde()
+  await horde.install(page)
+
+  await requestImages(page, 'three separate cats', 3)
+
+  await expect
+    .poll(() => horde.submissions.map((body) => body.params.n), {
+      timeout: 30000
+    })
+    .toEqual([1, 1, 1])
+})

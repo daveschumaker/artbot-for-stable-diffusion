@@ -35,8 +35,10 @@ import {
   updatePendingJobId,
   updatePendingJobV2
 } from 'app/_controllers/pendingJobsCache'
-import { base64toBlob } from './imageUtils'
-import { initBlob, blobToBase64 } from './blobUtils'
+import { initBlob } from './blobUtils'
+import { promptMetadataText, withPromptMetadata } from './promptMetadata'
+import { isBatchRequest } from './batchRequests'
+import { checkBatchJob } from './batchJobs'
 
 // Dynamically change fetch interval
 // (e.g., in cases where there are too many parallel requests)
@@ -379,24 +381,6 @@ const addCompletedJobToDb = async ({
   }
 }
 
-// Resolves to null if the prompt can't be written into the image. The image is
-// still worth saving without it.
-const withPromptMetadata = async (base64String: string, metaData: string) => {
-  try {
-    const blob = await base64toBlob(base64String)
-
-    if (!blob) {
-      return null
-    }
-
-    const stamped = await blob.addOrUpdateExifData(metaData)
-    return (await blobToBase64(stamped)).split(',')[1]
-  } catch (err) {
-    console.log('Unable to write the prompt into the image:', err)
-    return null
-  }
-}
-
 // When each finished job's image first failed to download, by Horde job id.
 const imageDownloadFailures = new Map<string, number>()
 // How long to keep retrying a finished image that won't download.
@@ -407,6 +391,12 @@ export const checkCurrentJob = async (imageDetails: any) => {
 
   if (!isAppActive()) {
     return
+  }
+
+  // Batched requests return several images under one Horde id. Each image is
+  // saved under its own id there; everything below assumes one image per job.
+  if (isBatchRequest(imageDetails)) {
+    return checkBatchJob(imageDetails)
   }
 
   const { jobId } = imageDetails
@@ -580,11 +570,7 @@ export const checkCurrentJob = async (imageDetails: any) => {
         if ('base64String' in image && image.base64String) {
           initBlob()
           // Insert exif information in the image
-          const metaData: string =
-            `${job.prompt}\n` +
-            (job.negative ? `Negative prompt: ${job.negative}\n` : ``) +
-            `Steps: ${job.steps}, Sampler: ${job.sampler}, CFG scale: ${job.cfg_scale}, Seed: ${image.seed}` +
-            `, Size: ${job.width}x${job.height}, model: ${job.models}`
+          const metaData = promptMetadataText(job, image.seed)
           const stamped = await withPromptMetadata(image.base64String, metaData)
           if (stamped) {
             image.base64String = stamped

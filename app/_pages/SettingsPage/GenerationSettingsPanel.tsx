@@ -35,6 +35,20 @@ export default function GenerationSettingsPanel() {
         </p>
       </Section>
       <Section>
+        <InputSwitchV2
+          label="Batch image requests"
+          checked={values.batchImageRequests}
+          handleSwitchToggle={() =>
+            save('batchImageRequests', !values.batchImageRequests)
+          }
+        />
+        <p className="text-sm">
+          Sends up to 20 images of the same prompt as one AI Horde request.
+          Random models, samplers and orientations still use one request per
+          image.
+        </p>
+      </Section>
+      <Section>
         <NativeSettingSelect
           label="Worker type"
           value={values.useTrusted ? 'trusted' : 'all'}

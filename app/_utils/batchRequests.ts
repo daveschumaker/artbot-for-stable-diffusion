@@ -1,0 +1,65 @@
+/**
+ * Rules for batched AI Horde requests: one POST with params.n = batchSize,
+ * returning up to batchSize images.
+ *
+ * Only pending rows created with the "Batch image requests" setting carry
+ * `batchSize`. Every other row, including rows from older versions and
+ * restored backups, is a single-image request. Their `numImages` field holds
+ * the size of the whole submission and must never be sent as `n`, or a
+ * request for 10 images would ask for 100.
+ */
+
+// The Horde rejects params.n above this ("21 is greater than the maximum of 20").
+export const MAX_IMAGES_PER_REQUEST = 20
+
+interface MaybeBatch {
+  batchSize?: unknown
+}
+
+export const isBatchRequest = (job: MaybeBatch | null | undefined) =>
+  typeof job?.batchSize === 'number' &&
+  Number.isFinite(job.batchSize) &&
+  job.batchSize >= 1
+
+/** The `n` to send for a pending row. Anything that isn't a batch row is 1. */
+export const requestedImageCount = (job: MaybeBatch | null | undefined) => {
+  if (!isBatchRequest(job)) return 1
+  return Math.min(Math.floor(job!.batchSize as number), MAX_IMAGES_PER_REQUEST)
+}
+
+/** Splits a submission of `total` images into Horde-sized requests. */
+export const splitIntoRequests = (total: number) => {
+  const sizes: number[] = []
+  let remaining = Math.max(1, Math.floor(Number(total) || 1))
+  while (remaining > 0) {
+    const size = Math.min(remaining, MAX_IMAGES_PER_REQUEST)
+    sizes.push(size)
+    remaining -= size
+  }
+  return sizes
+}
+
+interface RandomnessInput {
+  models?: string[]
+  orientation?: string
+  sampler?: string
+}
+
+/**
+ * Whether each image needs its own request because something is picked at
+ * random per image. One batched request can only make that pick once.
+ * `triggerCount` is the number of trigger words that could be picked at
+ * random for the model (only on the multi-model path, with model
+ * autokeywords on).
+ */
+export const needsPerImageRequests = (
+  params: RandomnessInput,
+  triggerCount = 0
+) => {
+  const models = params.models ?? []
+  if (models.length === 0 || models.some((model) => !model)) return true
+  if (models.includes('random')) return true
+  if (params.orientation === 'random') return true
+  if (params.sampler === 'random') return true
+  return triggerCount > 1
+}

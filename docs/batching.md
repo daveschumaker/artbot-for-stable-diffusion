@@ -1,0 +1,91 @@
+# Batched image requests
+
+**Settings → Generation preferences → Batch image requests** (off by default)
+sends up to 20 images of one prompt as a single AI Horde request
+(`params.n`), as ArtBot v2 does. With it off, ArtBot keeps sending one
+request per image.
+
+## What gets batched
+
+`createPendingJob` (`app/_utils/pendingUtils.ts`) decides per submission:
+
+- Each model of a multi-model request, and each multi-steps, multi-guidance,
+  multi-clip, multi-denoise, sampler or prompt-matrix permutation, is still
+  its own request. Each of those is then batched.
+- More than 20 images are split into requests of at most 20 (45 → 20, 20, 5).
+  The Horde rejects `n` above 20.
+- Anything picked at random per image keeps one request per image: a random
+  model, any-model (empty model), random sampler, random orientation, and a
+  random trigger word (model autokeywords with more than one trigger). One
+  request could only make that pick once.
+
+A fixed seed stays as it is. The Horde gives every image of the request that
+seed (`waiting_prompt.py`, `get_job_payload`), which is what separate requests
+did. `seed_variation` is not sent.
+
+Kudos scale with `n` (dry runs, 512×512, 20 steps: 8 for one image, 30 for
+four, 146 for twenty), so the existing per-image estimate still applies. It
+slightly overstates a batch.
+
+## Data
+
+No Dexie schema change. A new `db.version()` would stop the deployed build
+(Dexie 3) opening the library after a rollback; see
+[upgrade regression](upgrade-regression.md#dexie-4).
+
+**Pending request row.** One per Horde request, with `batchSize` (the `n`
+sent). `jobId` is the Horde request id once submitted. While running it also
+holds `batchSavedIds`, `batchFailures`, `batchFinished`, `batchProcessing` and
+`batchWaiting`.
+
+Only rows with `batchSize` are batched. Every other row, including rows from
+older versions and restored backups, is sent with `n = 1`. Those rows store
+the size of the whole submission in `numImages`, so reading `n` from it would
+turn 10 images into 100. Rerolls and edits strip the batch fields
+(`cloneImageParams`).
+
+**Completed images.** One row per image, as before, with `jobId` set to the
+Horde's id for that generation (`hordeImageId`). It also records
+`hordeRequestId` and `batchIndex`. `parentJobId` still groups one submission,
+so the images show as related images. The gallery, image page, delete,
+favorites and the cross-tab duplicate check all keep working on one image per
+`jobId`. The deployed build ignores the extra fields and shows these images
+normally.
+
+Each saved image also gets a Done row in the pending table, like a
+single-image request, so the pending page shows one card per image.
+
+## Lifecycle
+
+`app/_utils/batchJobs.ts`. `checkCurrentJob` hands batch rows to it.
+
+1. `/check` updates progress. A batch reports counts such as `processing: 3`.
+2. `/status` returns every generation finished so far. It is fetched when the
+   request is done or faulted, and at most every 15 seconds while images are
+   still arriving (the Horde allows 10 status calls a minute per request).
+3. Each generation not already in the library (checked in IndexedDB, so a
+   second tab doesn't save it twice) is downloaded, stamped with the prompt
+   and saved.
+4. Censored or faulted generations are skipped one at a time instead of
+   failing the whole request. A failed download is retried for two minutes.
+5. When every image is saved, the request row is removed. Otherwise it stays
+   as an Error row whose `batchSize` is the number still missing, with a
+   message such as "2 of 3 images were saved. 1 couldn't be: 1 censored by the
+   worker. Retry to request 1 more." Retry pays only for those.
+6. A 404 before anything is saved fails the request after a minute. After
+   some images are saved, the rest are reported as not returned.
+7. Cancelling a batch (`cancelPendingJob`) saves the images the Horde returns
+   from its DELETE response before removing the row.
+
+## Tests
+
+- `app/_controllers/batchLifecycle.test.ts`: planning, splitting, `n` for
+  legacy rows, partial results, censored, faulted, missing and undownloadable
+  images, 404s, cancel, storage-full, two tabs, delete/favorite one image,
+  reroll.
+- `e2e/batchRequests.spec.ts`: the setting, a five-image batch arriving in
+  two parts, reload mid-batch, 45 images, two tabs, cancel, deleting one
+  image, batching off.
+- Sealed production profiles, through `scripts/upgrade-comparison/compare.mjs`
+  with `--batching` (see [upgrade regression](upgrade-regression.md)). The
+  fake Horde in `horde.mjs` returns `n` images per request.
