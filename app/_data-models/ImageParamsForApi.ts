@@ -5,6 +5,7 @@ import { SourceProcessing } from 'app/_utils/promptUtils'
 import AppSettings from './AppSettings'
 import { Lora, TextualInversion } from '_types/horde'
 import { castTiInject } from 'app/_utils/hordeUtils'
+import { normalizeDenoisingStrength } from 'app/_utils/denoisingStrength'
 
 export interface IApiParams {
   prompt: string
@@ -229,7 +230,8 @@ class ImageParamsForApi {
     }
 
     if (source_processing === SourceProcessing.Img2Img) {
-      apiParams.params.denoising_strength = Number(denoising_strength) || 0.75
+      apiParams.params.denoising_strength =
+        normalizeDenoisingStrength(denoising_strength)
       apiParams.source_image = source_image
       apiParams.source_processing = 'img2img'
 
@@ -287,7 +289,8 @@ class ImageParamsForApi {
       source_processing === SourceProcessing.InPainting ||
       source_processing === SourceProcessing.OutPainting
     ) {
-      apiParams.params.denoising_strength = Number(denoising_strength) || 0.75
+      apiParams.params.denoising_strength =
+        normalizeDenoisingStrength(denoising_strength)
       apiParams.source_image = source_image
       apiParams.source_processing = source_processing
       apiParams.source_mask = source_mask

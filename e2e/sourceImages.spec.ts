@@ -424,12 +424,14 @@ test.describe('actions on a saved image', () => {
   const reuseSettings = async (
     page: Page,
     maskData: unknown,
-    sourceMask = ''
+    sourceMask = '',
+    denoisingStrength = savedImage.denoising_strength
   ) => {
     await seedSavedImage(page, {
       ...savedImage,
       source_image: savedImage.base64String,
       source_mask: sourceMask,
+      denoising_strength: denoisingStrength,
       maskData
     })
     await page
@@ -440,6 +442,42 @@ test.describe('actions on a saved image', () => {
       .getByRole('menuitem', { name: 'Use all settings from this image' })
       .click()
     await page.waitForURL(/\/create\?edit=true/)
+  }
+
+  for (const mode of ['img2img', 'inpainting'] as const) {
+    test(`restores zero denoise at the minimum and submits it for ${mode}`, async ({
+      page
+    }) => {
+      const horde = await mockBackend(page)
+      const raster = mode === 'inpainting' ? savedImage.base64String : ''
+      await reuseSettings(
+        page,
+        null,
+        raster,
+        mode === 'inpainting' ? '0.00' : 0
+      )
+      const field = page
+        .getByRole('textbox', { name: 'Denoising strength' })
+        .first()
+      const slider = page
+        .getByRole('slider', { name: 'Denoising strength' })
+        .first()
+      await expect(field).toHaveValue('0.01')
+      await expect(slider).toHaveValue('0.01')
+      await expect(slider).toHaveAttribute('min', '0.01')
+      // A freshly typed zero and the minimum chosen with the stepper agree.
+      await field.fill('0')
+      await field.press('Tab')
+      await expect(field).toHaveValue('0.01')
+      await field.press('ArrowUp')
+      await expect(field).toHaveValue('0.06')
+      await field.press('ArrowDown')
+      await expect(field).toHaveValue('0.01')
+      await page.getByTitle('Create new image').first().click()
+      const request = await expectSubmission(horde)
+      expect(request.source_processing).toBe(mode)
+      expect(request.params.denoising_strength).toBe(0.01)
+    })
   }
 
   test('reused settings render the saved Fabric mask into the outgoing request', async ({

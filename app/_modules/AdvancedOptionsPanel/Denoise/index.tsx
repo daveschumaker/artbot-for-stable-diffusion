@@ -12,6 +12,10 @@ import styles from './denoise.module.css'
 import NumberInput from 'app/_components/NumberInput'
 import OptionsRow from 'app/_modules/AdvancedOptionsPanelV2/OptionsRow'
 import OptionsRowLabel from 'app/_modules/AdvancedOptionsPanelV2/OptionsRowLabel'
+import {
+  MIN_DENOISING_STRENGTH,
+  normalizeDenoisingStrength
+} from 'app/_utils/denoisingStrength'
 interface DenoiseOptions {
   hideOptions?: boolean
 }
@@ -19,6 +23,11 @@ interface DenoiseOptions {
 export default function Denoise({ hideOptions = false }: DenoiseOptions) {
   const { input, setInput } = useInput()
   const [showDropdown, setShowDropdown] = useState(false)
+
+  const setStrength = (value: unknown) =>
+    setInput({
+      denoising_strength: Number(normalizeDenoisingStrength(value).toFixed(2))
+    })
 
   return (
     <OptionsRow
@@ -67,53 +76,38 @@ export default function Denoise({ hideOptions = false }: DenoiseOptions) {
           <>
             <div className={styles['slider-wrapper']}>
               <Slider
-                value={input.denoising_strength}
-                min={0.0}
+                aria-label="Denoising strength"
+                value={normalizeDenoisingStrength(input.denoising_strength)}
+                min={MIN_DENOISING_STRENGTH}
                 max={1.0}
-                step={0.05}
+                step={0.01}
                 onChange={(e: any) => {
-                  setInput({ denoising_strength: e.target.value })
+                  setStrength(e.target.value)
                 }}
               />
             </div>
             <NumberInput
+              aria-label="Denoising strength"
               className={styles['input-width']}
-              min={0.0}
+              min={MIN_DENOISING_STRENGTH}
               max={1.0}
-              // disabled={disabled}
-              onBlur={() => {
-                // Ensure the input is a number and limit it to 2 decimal places
-                const formattedValue = Number(input.denoising_strength).toFixed(
-                  2
-                )
-
-                // Update the state with the formatted value
-                setInput({ denoising_strength: formattedValue })
-              }}
+              onBlur={(event) => setStrength(event.target.value)}
               onInputChange={(e) => {
                 setInput({
                   denoising_strength: e.target.value
                 })
               }}
-              onMinusClick={() => {
-                const newValue = Number(input.denoising_strength) - 0.05
-                if (newValue < 0.0) {
-                  return
-                }
-                setInput({
-                  denoising_strength: newValue.toFixed(2)
-                })
-              }}
-              onPlusClick={() => {
-                const newValue = Number(input.denoising_strength) + 0.05
-                if (newValue > 1.0) {
-                  return
-                }
-                setInput({
-                  denoising_strength: newValue.toFixed(2)
-                })
-              }}
-              step={0.05}
+              onMinusClick={() =>
+                setStrength(
+                  normalizeDenoisingStrength(input.denoising_strength) - 0.05
+                )
+              }
+              onPlusClick={() =>
+                setStrength(
+                  normalizeDenoisingStrength(input.denoising_strength) + 0.05
+                )
+              }
+              step={0.01}
               value={input.denoising_strength as number}
               width="100%"
             />
