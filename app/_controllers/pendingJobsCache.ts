@@ -127,7 +127,7 @@ export const deletePendingJobs = async (status?: any) => {
 
 export const deletePendingJob = async (jobId: string) => {
   delete pendingJobs[jobId]
-  deletePendingJobFromDb(jobId)
+  await deletePendingJobFromDb(jobId)
 }
 
 export const getPendingJob = (jobId: string) => {

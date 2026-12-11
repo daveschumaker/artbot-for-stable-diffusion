@@ -8,7 +8,11 @@ import {
 } from 'app/_store/appStore'
 import { JobStatus } from '_types'
 import { SourceProcessing } from './promptUtils'
-import { deletePendingJobs } from 'app/_controllers/pendingJobsCache'
+import {
+  deletePendingJobs,
+  refreshPendingJobFromDb
+} from 'app/_controllers/pendingJobsCache'
+import { isBatchRequest } from './batchRequests'
 import CreateImageRequest from 'app/_data-models/CreateImageRequest'
 
 interface ThumbnailProgress {
@@ -402,7 +406,7 @@ export async function* iterateCompletedJobs({
   for (const key of keys) yield await db.completed.get(key)
 }
 
-export const fetchCompletedJobsById = async (ids = []) => {
+export const fetchCompletedJobsById = async (ids: string[] = []) => {
   return await db?.completed
     .where('jobId')
     .anyOf([...ids])
@@ -557,7 +561,7 @@ export const updatePendingJobInDexie = async (
   tableId: number,
   updatedObject: any
 ) => {
-  db.pending.update(tableId, updatedObject)
+  return db.pending.update(tableId, updatedObject)
 }
 
 export const updateAllPendingJobs = async (
@@ -607,17 +611,32 @@ export const deleteAllPendingErrors = async () => {
 }
 
 export const deleteAllPendingJobs = async () => {
-  await db.pending
-    .filter(function (job: { jobStatus: string }) {
-      return (
-        job.jobStatus === JobStatus.Queued ||
-        job.jobStatus === JobStatus.Waiting
-      )
-    })
-    .delete()
-
-  deletePendingJobs(JobStatus.Queued)
-  deletePendingJobs(JobStatus.Waiting)
+  const { removed, batches } = await db.transaction(
+    'rw',
+    db.pending,
+    async () => {
+      const jobs = await db.pending
+        .where('jobStatus')
+        .anyOf(JobStatus.Waiting, JobStatus.Queued)
+        .toArray()
+      const removed = []
+      const batches = []
+      for (const job of jobs) {
+        if (job.jobStatus === JobStatus.Queued && isBatchRequest(job)) {
+          batches.push(job)
+        } else {
+          removed.push(job)
+        }
+      }
+      await db.pending.bulkDelete(removed.map((job) => job.id))
+      return { removed, batches }
+    }
+  )
+  for (const job of removed) await refreshPendingJobFromDb(job.id, job.jobId)
+  if (batches.length) {
+    const { cancelPendingJob } = await import('./batchJobs')
+    for (const job of batches) await cancelPendingJob(job)
+  }
 }
 
 export const _getImageDetails = async (jobId: string) => {

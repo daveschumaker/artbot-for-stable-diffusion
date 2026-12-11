@@ -14,7 +14,6 @@ export const deletePendingJobFromApi = async (
     }
   }
 
-  let data = null
   try {
     const res = await fetch(
       `${getApiHostServer()}/api/v2/generate/status/${jobId}`,
@@ -25,15 +24,11 @@ export const deletePendingJobFromApi = async (
         }
       }
     )
-    if (res?.ok) {
-      data = await res.json()
-    }
+    if (!res.ok) return { success: false }
+    return { success: true, data: await res.json() }
   } catch (err) {
     console.log(`Warning: Unable to send delete image request. API offline?`)
   }
 
-  return {
-    success: true,
-    data
-  }
+  return { success: false }
 }

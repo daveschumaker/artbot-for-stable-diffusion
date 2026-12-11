@@ -86,8 +86,15 @@ single-image request, so the pending page shows one card per image.
    worker. Retry to request 1 more." Retry pays only for those.
 6. A 404 before anything is saved fails the request after a minute. After
    some images are saved, the rest are reported as not returned.
-7. Cancelling a batch (`cancelPendingJob`) saves the images the Horde returns
-   from its DELETE response before removing the row.
+7. If cancellation fails, the request stays in the queue. After a confirmed
+   cancellation, ArtBot stores the returned image URLs on the pending row and
+   resumes saving them after reload or storage recovery. Cancelling that row
+   again offers to discard the remaining images. Clearing pending jobs uses
+   the same recovery path for queued batches and leaves processing jobs alone.
+
+Before rolling back to a build without batching support, finish or cancel
+in-flight batches and let their images save. The older client can display
+completed rows but cannot collect every generation of an active batch.
 
 ## Tests
 

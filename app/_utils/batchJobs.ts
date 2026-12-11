@@ -36,7 +36,8 @@ import {
   addCompletedJobToDexie,
   addDonePendingImage,
   fetchCompletedJobsById,
-  getImageDetails
+  getImageDetails,
+  updatePendingJobInDexie
 } from './db'
 import { generateBase64Thumbnail } from './imageUtils'
 import { promptMetadataText, withPromptMetadata } from './promptMetadata'
@@ -87,6 +88,7 @@ const REQUEST_ONLY_FIELDS = [
   'batchSavedIds',
   'batchFailures',
   'batchKudosAssigned',
+  'batchCancelStatus',
   'batchFinished',
   'batchProcessing',
   'batchWaiting',
@@ -137,9 +139,7 @@ const latest = (job: any) => {
 
 const fetchStatus = async (
   requestId: string
-): Promise<
-  { ok: true; data: HordeStatus } | { ok: false; status: string }
-> => {
+): Promise<{ ok: true; data: HordeStatus } | { ok: false; status: string }> => {
   if (Date.now() < statusCooldownUntil) {
     return { ok: false, status: 'API_COOLDOWN' }
   }
@@ -277,7 +277,7 @@ const collectImages = async (
   const stored = new Map<string, any>(
     (
       (await fetchCompletedJobsById(
-        generations.map((gen) => gen.id) as any
+        generations.filter((gen) => !known.has(gen.id)).map((gen) => gen.id)
       )) || []
     ).map((row: any) => [row.jobId, row])
   )
@@ -286,7 +286,14 @@ const collectImages = async (
   // not a per-request estimate. Each new image gets an equal share of what
   // earlier passes haven't already attributed, so the saved values add up to
   // the real cost however the images arrive.
-  const alreadyAttributed = Number(job.batchKudosAssigned) || 0
+  const recoveredKudos = [...stored.values()].reduce(
+    (sum, row) => sum + (Number(row.kudos) || 0),
+    0
+  )
+  const alreadyAttributed =
+    (Number(job.batchKudosAssigned) || 0) + recoveredKudos
+  // Checkpoint recovered IDs together with their cost, including on quota failure.
+  for (const id of stored.keys()) saved.add(id)
   const incoming = generations.filter(
     (gen) =>
       !failedIds.has(gen.id) &&
@@ -322,7 +329,7 @@ const collectImages = async (
     if (!base64String) {
       const firstFailure = downloadFailures.get(gen.id) ?? Date.now()
       downloadFailures.set(gen.id, firstFailure)
-      if (!final && Date.now() - firstFailure < IMAGE_DOWNLOAD_RETRY_MS) {
+      if (final || Date.now() - firstFailure < IMAGE_DOWNLOAD_RETRY_MS) {
         retryingDownload = true
         continue
       }
@@ -383,10 +390,14 @@ const collectImages = async (
     })
   }
 
+  if (final) {
+    if (!retryingDownload) await deletePendingJob(job.jobId)
+    return { success: !retryingDownload }
+  }
+
   const accounted = saved.size + failed.length
   if (
     accounted >= requested ||
-    (final && !retryingDownload) ||
     ((status.done || status.faulted) && !retryingDownload)
   ) {
     if (status.faulted) {
@@ -451,7 +462,12 @@ export const checkBatchJob = async (snapshot: any) => {
   const requestId = job.jobId
   if (!requestId || !isBatchRequest(job)) return
 
-  const check: any = await checkImageStatus(requestId)
+  if (job.batchCancelStatus) {
+    if (appInfoStore.state.storageQuotaLimit) return { success: false }
+    return collectImages(job, job.batchCancelStatus, { final: true })
+  }
+
+  const check = await checkImageStatus(requestId, { cacheNotFound: false })
 
   if (appInfoStore.state.storageQuotaLimit) {
     // Keep the acknowledged request queued for saving after space is freed.
@@ -506,12 +522,11 @@ export const checkBatchJob = async (snapshot: any) => {
  * Cancels a pending row, on the Horde too if it's running there. For a
  * batched request, images that finished before cancelling are still saved.
  */
-export const cancelPendingJob = async (job: any) => {
+export const cancelPendingJob = async (job: any, allowDiscard = false) => {
   if (!job?.jobId) return
 
   const serverHasJob =
-    job.jobStatus === JobStatus.Queued ||
-    job.jobStatus === JobStatus.Processing
+    job.jobStatus === JobStatus.Queued || job.jobStatus === JobStatus.Processing
 
   if (!serverHasJob || !isBatchRequest(job)) {
     // Single-image requests: cancel on the Horde without waiting, as before.
@@ -520,15 +535,32 @@ export const cancelPendingJob = async (job: any) => {
     return
   }
 
-  const { data } = await deletePendingJobFromApi(job.jobId)
-
-  if (data && Array.isArray(data.generations)) {
-    try {
-      await collectImages(job, data, { final: true })
-    } catch (err) {
-      // Cancelling still goes ahead.
+  const current = latest(job)
+  if (current.batchCancelStatus) {
+    if (
+      allowDiscard &&
+      window.confirm(
+        'Discard the remaining unsaved images from this cancelled batch?'
+      )
+    ) {
+      await deletePendingJob(job.jobId)
+      return
     }
+    return collectImages(current, current.batchCancelStatus, { final: true })
   }
 
-  deletePendingJob(job.jobId)
+  const { success, data } = await deletePendingJobFromApi(job.jobId)
+  if (!success || !Array.isArray(data?.generations)) return { success: false }
+
+  // DELETE may be our last opportunity to retrieve these download URLs.
+  // Keep them through reloads until every usable generation has been saved.
+  const cancelled = { ...latest(job), batchCancelStatus: data }
+  setPendingJob(cancelled)
+  try {
+    await updatePendingJobInDexie(job.id, { batchCancelStatus: data })
+  } catch (err: any) {
+    if (err?.name === 'QuotaExceededError') setStorageQuotaLimit(true)
+    return { success: false }
+  }
+  return collectImages(cancelled, data, { final: true })
 }

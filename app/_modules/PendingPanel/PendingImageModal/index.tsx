@@ -53,7 +53,7 @@ export default function PendingImageModal({
   }
 
   const handleDeleteJob = async () => {
-    await cancelPendingJob(imageDetails)
+    await cancelPendingJob(imageDetails, true)
     handleClose()
   }
 
