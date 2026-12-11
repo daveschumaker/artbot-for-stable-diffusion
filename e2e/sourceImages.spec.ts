@@ -181,6 +181,7 @@ const savedInput = (page: Page) =>
 const drawMask = async (page: Page, relativeY = 0.5) => {
   const canvas = page.locator('#canvas_mask')
   await expect(canvas).toBeVisible()
+  await canvas.scrollIntoViewIfNeeded()
   const box = (await canvas.boundingBox())!
   const y = box.y + box.height * relativeY
   await page.mouse.move(box.x + box.width / 4, y)
