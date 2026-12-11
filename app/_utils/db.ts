@@ -13,6 +13,12 @@ import {
   refreshPendingJobFromDb
 } from 'app/_controllers/pendingJobsCache'
 import { isBatchRequest } from './batchRequests'
+import {
+  acknowledgementKey,
+  readAcknowledgement,
+  rememberAcknowledgement,
+  forgetAcknowledgement
+} from './batchAcknowledgements'
 import CreateImageRequest from 'app/_data-models/CreateImageRequest'
 
 interface ThumbnailProgress {
@@ -459,32 +465,41 @@ export const updateCompletedJob = async (
 const STALE_CLAIM_MS = 2 * 60 * 1000
 
 /**
- * Marks jobs left "Requested" by a reload or closed tab as failed. Nothing will
- * send or poll them again. Resending could charge the user twice if the Horde
- * did get the request, so the user decides whether to retry. Rows from older
- * versions have no claim time and count as stale.
+ * Recover accepted batches before expiring abandoned submission claims.
+ * Only a claim with no known Horde ID can be offered for manual retry.
  */
 export const failStaleRequestedJobs = async (
   isSubmitting: (id: number) => boolean = () => false
 ) => {
   const cutoff = Date.now() - STALE_CLAIM_MS
-  return db.transaction('rw', db.pending, async () => {
-    const stale = await db.pending
+  const committed: string[] = []
+  const count = await db.transaction('rw', db.pending, async () => {
+    const claims = await db.pending
       .where('jobStatus')
       .equals(JobStatus.Requested)
-      .filter(
-        (job: any) => (job.requestedAt ?? 0) < cutoff && !isSubmitting(job.id)
-      )
       .toArray()
-    for (const job of stale) {
-      await db.pending.update(job.id, {
-        jobStatus: JobStatus.Error,
-        errorMessage:
-          "ArtBot couldn't confirm this request reached the AI Horde. If the image doesn't appear in your library, retry it."
-      })
+    let changed = 0
+    for (const job of claims) {
+      const key = acknowledgementKey(db.name, job)
+      const hordeId = isBatchRequest(job) && readAcknowledgement(key)
+      if (hordeId) {
+        await db.pending.put(acknowledgedRow(job, hordeId))
+        committed.push(key)
+      } else if ((job.requestedAt ?? 0) < cutoff && !isSubmitting(job.id)) {
+        await db.pending.update(job.id, {
+          jobStatus: JobStatus.Error,
+          errorMessage:
+            "ArtBot couldn't confirm this request reached the AI Horde. If the image doesn't appear in your library, retry it."
+        })
+      } else {
+        continue
+      }
+      changed++
     }
-    return stale.length
+    return changed
   })
+  committed.forEach(forgetAcknowledgement)
+  return count
 }
 
 /** One pending row by table id. Unlike allPendingJobs, errors aren't hidden. */
@@ -553,19 +568,37 @@ export const retryFailedBatch = (id: number, jobId: string) =>
     }
   })
 
-export const acknowledgeBatch = (id: number, jobId: string) =>
-  db.transaction('rw', db.pending, async () => {
-    const row = await db.pending.get(id)
-    if (!row) throw new Error('Missing submitted batch')
-    const acknowledged = {
-      ...row,
-      jobId,
-      timestamp: Date.now(),
-      jobStatus: JobStatus.Queued
-    }
+const acknowledgedRow = (row: any, jobId: string) => ({
+  ...row,
+  jobId,
+  timestamp: Date.now(),
+  jobStatus: JobStatus.Queued
+})
+
+export const acknowledgeBatch = async (
+  library: string,
+  claim: { id: number; jobId: string; requestedAt?: number },
+  jobId: string
+) => {
+  const key = acknowledgementKey(library, claim)
+  rememberAcknowledgement(key, jobId)
+  if (library !== db.name) return
+  const result = await db.transaction('rw', db.pending, async () => {
+    const row = await db.pending.get(claim.id)
+    if (row?.jobId === jobId) return row
+    if (
+      !row ||
+      row.jobId !== claim.jobId ||
+      row.requestedAt !== claim.requestedAt
+    )
+      return
+    const acknowledged = acknowledgedRow(row, jobId)
     await db.pending.put(acknowledged)
     return acknowledged
   })
+  forgetAcknowledgement(key)
+  return result
+}
 
 export const addCompletedJobToDexie = async (imageDetails = {}) => {
   try {

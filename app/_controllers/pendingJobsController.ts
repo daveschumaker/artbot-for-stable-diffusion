@@ -48,10 +48,10 @@ export const fetchPendingImageJobs = async () => {
   if (Date.now() - lastRecovery > 10000 && isAppActive()) {
     lastRecovery = Date.now()
     try {
-      if (await failStaleRequestedJobs(isSubmittingJob)) {
-        for (const job of getAllPendingJobs(JobStatus.Requested))
-          await refreshPendingJobFromDb(job.id, job.jobId)
-      }
+      await failStaleRequestedJobs(isSubmittingJob)
+      // Another tab may already have committed a recovered Horde ID.
+      for (const job of getAllPendingJobs(JobStatus.Requested))
+        await refreshPendingJobFromDb(job.id, job.jobId)
     } catch (error) {
       logDebug('Claim recovery deferred', error)
     }
@@ -59,7 +59,7 @@ export const fetchPendingImageJobs = async () => {
   pendingJobs = [...getAllPendingJobs()]
 }
 
-const checkMultiPendingJobs = async () => {
+export const checkMultiPendingJobs = async () => {
   if (
     typeof window === 'undefined' ||
     pendingJobs.length === 0 ||
@@ -73,7 +73,12 @@ const checkMultiPendingJobs = async () => {
   const limitCheck = processingOrQueued.slice(-MAX_JOBS)
 
   for (const jobDetails of limitCheck) {
-    await checkCurrentJob(jobDetails)
+    try {
+      await checkCurrentJob(jobDetails)
+    } catch (error) {
+      logDebug('Job check deferred', error)
+      await refreshPendingJobFromDb(jobDetails.id, jobDetails.jobId)
+    }
     await sleep(300)
   }
 }

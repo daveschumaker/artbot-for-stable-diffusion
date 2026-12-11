@@ -145,6 +145,54 @@ const requestImages = async (page: Page, prompt: string, count: number) => {
   await page.getByTitle('Create new image').first().click()
 }
 
+test('recovers an accepted batch on reload when a backup blocks acknowledgement', async ({
+  page
+}) => {
+  const horde = createHorde()
+  await horde.install(page)
+  await enableBatching(page)
+  const lockKey = 'ArtBotLibrarySelection:operation'
+  await page.route(/aihorde\.net\/api\/v2\/generate\/async/, async (route) => {
+    if (route.request().method() === 'POST') {
+      await page.evaluate(
+        (key) =>
+          localStorage.setItem(
+            key,
+            JSON.stringify({ expires: Date.now() + 60000 })
+          ),
+        lockKey
+      )
+    }
+    return route.fallback()
+  })
+  await requestImages(page, 'accepted during backup', 3)
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Object.keys(localStorage).some(
+          (key) =>
+            key.startsWith('ArtBotBatchAcknowledgement:') &&
+            localStorage.getItem(key) === 'batch-1'
+        )
+      )
+    )
+    .toBe(true)
+  horde.finishAll()
+  await page.reload()
+  await page.evaluate((key) => localStorage.removeItem(key), lockKey)
+  await expect
+    .poll(() => completedIds(page), { timeout: 45000 })
+    .toHaveLength(3)
+  expect(horde.submissions).toHaveLength(1)
+  expect(
+    await page.evaluate(() =>
+      Object.keys(localStorage).some((key) =>
+        key.startsWith('ArtBotBatchAcknowledgement:')
+      )
+    )
+  ).toBe(false)
+})
+
 test('checking a stalled batch keeps its Horde request and collects the result', async ({
   page
 }) => {

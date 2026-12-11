@@ -7,7 +7,7 @@ import { clientHeader, getApiHostServer } from 'app/_utils/appUtils'
  */
 export const deletePendingJobFromApi = async (
   jobId: string
-): Promise<{ success: boolean; data?: any }> => {
+): Promise<{ success: boolean; data?: any; status?: number }> => {
   if (!jobId) {
     return {
       success: false
@@ -24,7 +24,7 @@ export const deletePendingJobFromApi = async (
         }
       }
     )
-    if (!res.ok) return { success: false }
+    if (!res.ok) return { success: false, status: res.status }
     return { success: true, data: await res.json() }
   } catch (err) {
     console.log(`Warning: Unable to send delete image request. API offline?`)

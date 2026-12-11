@@ -90,11 +90,18 @@ single-image request, so the pending page shows one card per image.
    some images are saved, the rest are reported as not returned.
 7. Cancelling during submission records the intent until the Horde returns its
    request ID. Checking a stalled batch polls that ID. Only failed requests
-   offer Retry. If cancellation fails, the request stays in the queue. After a confirmed
+   offer Retry. If DELETE fails, the queue retains the cancellation and retries
+   after 5 seconds, doubling the interval up to one minute. After a confirmed
    cancellation, ArtBot stores the returned image URLs on the pending row and
    resumes saving them after reload or storage recovery. Cancelling that row
    again offers to discard the remaining images. Clearing pending jobs uses
    the same recovery path for queued batches and leaves processing jobs alone.
+
+After a successful POST, ArtBot keeps the returned Horde ID in memory and in
+a small local storage receipt until IndexedDB commits it to the pending row.
+If a backup or storage error interrupts that write, queue recovery attaches the
+ID to the original claim. A reload can recover it when local storage was
+writable. Polling resumes after a backup releases the library lock.
 
 Before rolling back to a build without batching support, finish or cancel
 in-flight batches and let their images save. The older client can display
