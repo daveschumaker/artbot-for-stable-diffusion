@@ -73,7 +73,10 @@ try {
   await createHorde().install(context)
   let page = await openProbe(context, net)
   const before = await auditStorage(page, { recordDigests: true })
-  await page.goto(`${ORIGIN}/artbot/image/comparison-job-10`)
+  // comparison-job-10 for single-image requests, generation-1-9 for a batch.
+  const newest = source.batch.rows.map((row) => row.jobId).sort().at(-1)
+  result.opened = newest
+  await page.goto(`${ORIGIN}/artbot/image/${encodeURIComponent(newest)}`)
   await expect
     .poll(
       () =>

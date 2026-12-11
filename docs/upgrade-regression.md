@@ -79,7 +79,15 @@ node scripts/upgrade-comparison/rollback.mjs /absolute/path/to/comparison/report
 # Expanded production-generated corpus, including favorites and partial pages:
 node scripts/upgrade-comparison/gallery.mjs --candidate http://127.0.0.1:3298
 node scripts/upgrade-comparison/compare.mjs --baseline production-pagination-favorites --expected-images 245 --lane candidate
+# Batched requests: turns on the setting, then expects one params.n = 10
+# request and ten images saved under their own ids. Candidate only; the
+# deployed build has no such setting. Rollback then opens one of them.
+node scripts/upgrade-comparison/compare.mjs --batching --batch-only --lane candidate
 ```
+
+With `--batching`, the request is interrupted while still running (API
+outage, browser restart, primary tab closed) rather than half-released. See
+[batched image requests](batching.md).
 
 Rollback copies the **closed** candidate profile after a successful ten-image
 batch, serves the control code, displays a newly generated image and requires
