@@ -7,6 +7,7 @@ import { SourceProcessing } from './promptUtils'
 import { setPendingJob } from 'app/_controllers/pendingJobsCache'
 import AppSettings from 'app/_data-models/AppSettings'
 import { addPendingJobToDexie } from './db'
+import { db } from 'app/_db/dexie'
 import { needsPerImageRequests, splitIntoRequests } from './batchRequests'
 
 const BATCH_FIELDS = [
@@ -15,6 +16,7 @@ const BATCH_FIELDS = [
   'batchFailures',
   'batchKudosAssigned',
   'batchCancelStatus',
+  'batchCancelRequested',
   'batchFinished',
   'batchProcessing',
   'batchWaiting',
@@ -26,19 +28,6 @@ const batchingEnabled = () => AppSettings.get('batchImageRequests') === true
 
 const modelTriggerCount = (model: string) =>
   modelStore?.state?.modelDetails?.[model]?.trigger?.length ?? 0
-
-/**
- * Queues `numImages` images of one fully resolved request as batched rows:
- * one pending row per Horde request of up to 20 images.
- */
-const addBatchedPendingJobs = async (
-  imageParams: CreateImageRequest,
-  numImages: number
-) => {
-  for (const batchSize of splitIntoRequests(numImages)) {
-    await addPendingJobToDexieDb({ ...imageParams, batchSize })
-  }
-}
 
 const addPendingJobToDexieDb = async (imageParams: CreateImageRequest) => {
   // Create a temporary uuid for easier lookups.
@@ -130,7 +119,7 @@ const addTriggerToPrompt = ({
   return prompt
 }
 
-export const createPendingJob = async (imageParams: CreateImageRequest) => {
+const planPendingJobs = async (imageParams: CreateImageRequest) => {
   const { prompt } = imageParams
   let { numImages = 1 } = imageParams
 
@@ -156,109 +145,56 @@ export const createPendingJob = async (imageParams: CreateImageRequest) => {
     numImages = MAX_IMAGES_PER_JOB
   }
 
-  let clonedParams
-
-  if (imageParams.models.length > 1) {
-    for (const model of imageParams.models) {
-      clonedParams = await cloneImageParams(imageParams)
-      clonedParams.models = [model]
-
-      if (model === 'stable_diffusion_2.0') {
-        clonedParams.sampler = 'dpmsolver'
-      }
-
-      try {
-        const triggerCount = AppSettings.get('modelAutokeywords')
-          ? modelTriggerCount(clonedParams.models[0])
-          : 0
-        if (
-          batchingEnabled() &&
-          !needsPerImageRequests(clonedParams, triggerCount)
-        ) {
-          clonedParams.modelVersion = getModelVersion(clonedParams.models[0])
-          if (AppSettings.get('modelAutokeywords')) {
-            clonedParams.prompt = addTriggerToPrompt({
-              prompt,
-              model: clonedParams.models[0]
-            })
-          }
-          await addBatchedPendingJobs(clonedParams, numImages)
-          continue
-        }
-
-        for (let i = 0; i < numImages; i++) {
-          if (clonedParams.models[0] === 'random') {
-            clonedParams.models = [
-              CreateImageRequest.getRandomModel({ imageParams: clonedParams })
-            ]
-          }
-          clonedParams.modelVersion = getModelVersion(clonedParams.models[0])
-
-          if (AppSettings.get('modelAutokeywords')) {
-            clonedParams.prompt = addTriggerToPrompt({
-              prompt,
-              model: clonedParams.models[0]
-            })
-          }
-
-          if (clonedParams.orientation === 'random') {
-            clonedParams = {
-              ...clonedParams,
-              ...CreateImageRequest.getRandomOrientation()
-            }
-          }
-
-          if (clonedParams.sampler === 'random') {
-            clonedParams.sampler = CreateImageRequest.getRandomSampler({
-              steps: clonedParams.steps,
-              source_processing: clonedParams.source_processing
-            })
-          }
-
-          await addPendingJobToDexieDb(clonedParams)
-        }
-      } catch (err) {}
-    }
-
-    return {
-      success: true
+  const rows: CreateImageRequest[] = []
+  const multiModel = imageParams.models.length > 1
+  const addTrigger = multiModel && AppSettings.get('modelAutokeywords')
+  const models = imageParams.models.length ? imageParams.models : ['']
+  for (const model of models) {
+    const base = await cloneImageParams(imageParams)
+    if (multiModel) base.models = [model]
+    if (multiModel && model === 'stable_diffusion_2.0')
+      base.sampler = 'dpmsolver'
+    const batch =
+      batchingEnabled() &&
+      !needsPerImageRequests(base, addTrigger ? modelTriggerCount(model) : 0)
+    const sizes = batch
+      ? splitIntoRequests(numImages)
+      : Array.from({ length: numImages }, () => 1)
+    for (const size of sizes) {
+      const row = { ...base, jobId: uuidv4() }
+      if (model === 'random')
+        row.models = [CreateImageRequest.getRandomModel(row)]
+      row.modelVersion = getModelVersion(row.models[0])
+      if (addTrigger)
+        row.prompt = addTriggerToPrompt({ prompt, model: row.models[0] })
+      if (row.orientation === 'random')
+        Object.assign(row, CreateImageRequest.getRandomOrientation())
+      if (row.sampler === 'random')
+        row.sampler = CreateImageRequest.getRandomSampler({
+          steps: row.steps,
+          source_processing: row.source_processing
+        })
+      if (batch) row.batchSize = size
+      rows.push(row)
     }
   }
-
-  if (batchingEnabled() && !needsPerImageRequests(imageParams)) {
-    clonedParams = await cloneImageParams(imageParams)
-    clonedParams.modelVersion = getModelVersion(clonedParams.models[0])
-    await addBatchedPendingJobs(clonedParams, numImages)
-    return {
-      success: true
-    }
-  }
-
-  const count = Array(Number(numImages)).fill(0)
-
-  // eslint-disable-next-line no-unused-vars, @typescript-eslint/no-unused-vars
-  for (const _num of count) {
-    clonedParams = await cloneImageParams(imageParams)
-    clonedParams.modelVersion = getModelVersion(clonedParams.models[0])
-
-    if (clonedParams.orientation === 'random') {
-      clonedParams = {
-        ...clonedParams,
-        ...CreateImageRequest.getRandomOrientation()
-      }
-    }
-
-    if (clonedParams.sampler === 'random') {
-      clonedParams.sampler = CreateImageRequest.getRandomSampler({
-        steps: clonedParams.steps,
-        source_processing: clonedParams.source_processing
-      })
-    }
-
-    await addPendingJobToDexieDb(clonedParams)
-  }
-
-  return {
-    success: true
-  }
+  return rows
 }
+
+export const createPendingJobs = async (requests: CreateImageRequest[]) => {
+  const rows = (await Promise.all(requests.map(planPendingJobs))).flat()
+  if (!rows.length) return []
+  const saved = await db.transaction('rw', db.pending, async () => {
+    const saved = []
+    for (const row of rows) {
+      const id = await addPendingJobToDexie(row)
+      saved.push({ ...row, id })
+    }
+    return saved
+  })
+  saved.forEach(setPendingJob)
+  return { success: true }
+}
+
+export const createPendingJob = (request: CreateImageRequest) =>
+  createPendingJobs([request])

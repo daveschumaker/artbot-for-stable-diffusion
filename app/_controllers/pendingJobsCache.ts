@@ -29,6 +29,8 @@ declare global {
 }
 
 interface IPendingJob {
+  batchCancelStatus?: import('app/_utils/batchJobs').HordeStatus
+  parentJobId?: string
   id: number
   jobId?: string | undefined
   errorMessage?: string
@@ -166,7 +168,7 @@ export const updatePendingJobV2 = (pendingJob: IPendingJob) => {
   if (pendingJobs[jobId]) {
     pendingJobs[jobId] = cloneDeep(pendingJob)
 
-    updatePendingJobInDexie(pendingJob.id, Object.assign({}, pendingJob))
+    return updatePendingJobInDexie(pendingJob.id, Object.assign({}, pendingJob))
   }
 }
 
@@ -188,25 +190,18 @@ export const updatePendingJobId = (oldId: string = '', newId: string) => {
   }
 }
 
-export const updateAllPendingJobsV2 = async (
-  status: any,
-  options: any = {}
+export const failWaitingSiblingsInCache = (
+  parentJobId: string,
+  errorMessage: string
 ) => {
-  if (status) {
-    for (const key in pendingJobs) {
-      if (!pendingJobs[key]) continue
-      const inProgress =
-        pendingJobs[key].jobStatus === JobStatus.Done ||
-        pendingJobs[key].jobStatus === JobStatus.Processing ||
-        pendingJobs[key].jobStatus === JobStatus.Requested
-
-      if (!inProgress) {
-        pendingJobs[key].jobStatus = status
-        pendingJobs[key].errorMessage = options?.errorMessage
-      }
+  for (const job of Object.values(pendingJobs)) {
+    if (
+      job.parentJobId === parentJobId &&
+      job.jobStatus === JobStatus.Waiting
+    ) {
+      job.jobStatus = JobStatus.Error
+      job.errorMessage = errorMessage
     }
-  } else {
-    pendingJobs = {}
   }
 }
 

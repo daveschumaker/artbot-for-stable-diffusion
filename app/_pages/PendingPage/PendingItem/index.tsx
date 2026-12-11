@@ -7,7 +7,7 @@ import { Button } from 'app/_components/Button'
 import Panel from 'app/_components/Panel'
 import { trackEvent, trackGaEvent } from 'app/_api/telemetry'
 import { JobStatus } from '_types'
-import { cancelPendingJob } from 'app/_utils/batchJobs'
+import { cancelPendingJob, retryBatchJob } from 'app/_utils/batchJobs'
 import { isBatchRequest } from 'app/_utils/batchRequests'
 import { savePrompt } from 'app/_utils/promptUtils'
 import Linker from 'app/_components/Linker'
@@ -74,6 +74,7 @@ const PendingItem = memo(
     }
 
     const handleRetryJob = async () => {
+      if (isBatchRequest(jobDetails)) return retryBatchJob(jobDetails)
       if (serverHasJob) {
         deletePendingJob(jobId)
       }
@@ -242,8 +243,10 @@ const PendingItem = memo(
             <div className="mt-2 font-mono text-xs text-amber-400">
               <strong>Warning:</strong> Job seems to have stalled. This can
               happen if a worker goes offline or crashes without completing the
-              request. You can automatically cancel and retry this request or
-              continue to wait.
+              request.{' '}
+              {isBatchRequest(jobDetails)
+                ? 'ArtBot will keep checking this batch for finished images.'
+                : 'You can automatically cancel and retry this request or continue to wait.'}
             </div>
           ) : null}
           <div className={styles.InfoDetails}>
@@ -353,9 +356,15 @@ const PendingItem = memo(
                     <Button onClick={handleEditClick}>Edit</Button>
                   )}
                   {jobDetails.jobStatus === JobStatus.Error ||
-                  jobDetails.jobStatus === JobStatus.Requested ||
-                  jobStalled ? (
-                    <Button onClick={handleRetryJob}>Retry?</Button>
+                  (!isBatchRequest(jobDetails) &&
+                    jobDetails.jobStatus === JobStatus.Requested) ||
+                  (jobStalled &&
+                    (!isBatchRequest(jobDetails) || serverHasJob)) ? (
+                    <Button onClick={handleRetryJob}>
+                      {isBatchRequest(jobDetails) && serverHasJob
+                        ? 'Check status'
+                        : 'Retry?'}
+                    </Button>
                   ) : null}
                   <Button
                     title="Copy and re-edit prompt"

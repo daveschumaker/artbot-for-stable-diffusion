@@ -1,6 +1,8 @@
-const createPendingJobMock = jest.fn(() => Promise.resolve(true))
+const createPendingJobMock = jest.fn((requests: CreateImageRequest[]) =>
+  Promise.resolve(requests)
+)
 jest.mock('../pendingUtils', () => ({
-  createPendingJob: createPendingJobMock
+  createPendingJobs: createPendingJobMock
 }))
 
 import { Common } from '_types'
@@ -58,7 +60,7 @@ describe('createImageJob', () => {
     )
 
     expect(result.success).toBe(true)
-    expect(createPendingJobMock).toHaveBeenCalledTimes(1)
+    expect(createPendingJobMock.mock.calls[0][0]).toHaveLength(1)
   })
 
   it('should create 4 jobs with different CLIP values', async () => {
@@ -72,7 +74,7 @@ describe('createImageJob', () => {
     )
 
     expect(result.success).toBe(true)
-    expect(createPendingJobMock).toHaveBeenCalledTimes(4)
+    expect(createPendingJobMock.mock.calls[0][0]).toHaveLength(4)
   })
 
   it('should create 2 jobs with useMultiGuidance', async () => {
@@ -86,7 +88,7 @@ describe('createImageJob', () => {
     )
 
     expect(result.success).toBe(true)
-    expect(createPendingJobMock).toHaveBeenCalledTimes(2)
+    expect(createPendingJobMock.mock.calls[0][0]).toHaveLength(2)
   })
 
   it('should create 3 jobs with different denoise values', async () => {
@@ -101,7 +103,7 @@ describe('createImageJob', () => {
     )
 
     expect(result.success).toBe(true)
-    expect(createPendingJobMock).toHaveBeenCalledTimes(3)
+    expect(createPendingJobMock.mock.calls[0][0]).toHaveLength(3)
   })
 
   it('should create 9 jobs with different denoise values and step counts', async () => {
@@ -119,7 +121,7 @@ describe('createImageJob', () => {
     )
 
     expect(result.success).toBe(true)
-    expect(createPendingJobMock).toHaveBeenCalledTimes(9)
+    expect(createPendingJobMock.mock.calls[0][0]).toHaveLength(9)
   })
 
   it('should create correct number of jobs with useAllSamplers', async () => {
@@ -134,7 +136,7 @@ describe('createImageJob', () => {
     expect(result.success).toBe(true)
 
     // Hard code 11 for now, as that is the current number of samplers we have.
-    expect(createPendingJobMock).toHaveBeenCalledTimes(11)
+    expect(createPendingJobMock.mock.calls[0][0]).toHaveLength(11)
   })
 
   it('should create correct number of jobs with promptMatrix', async () => {
@@ -147,7 +149,7 @@ describe('createImageJob', () => {
     )
 
     expect(result.success).toBe(true)
-    expect(createPendingJobMock).toHaveBeenCalledTimes(3)
+    expect(createPendingJobMock.mock.calls[0][0]).toHaveLength(3)
   })
 
   it('should create correct number of jobs with negative promptMatrix', async () => {
@@ -161,7 +163,7 @@ describe('createImageJob', () => {
     )
 
     expect(result.success).toBe(true)
-    expect(createPendingJobMock).toHaveBeenCalledTimes(4)
+    expect(createPendingJobMock.mock.calls[0][0]).toHaveLength(4)
   })
 
   it('should create correct number of jobs with combination of positive and negative promptMatrix', async () => {
@@ -175,7 +177,7 @@ describe('createImageJob', () => {
     )
 
     expect(result.success).toBe(true)
-    expect(createPendingJobMock).toHaveBeenCalledTimes(6)
+    expect(createPendingJobMock.mock.calls[0][0]).toHaveLength(6)
   })
 
   it('should set the correct prompt and negative properties with promptMatrix', async () => {

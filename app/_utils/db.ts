@@ -510,6 +510,63 @@ export const claimPendingJobForSubmission = async (id: number, jobId: string) =>
     return claimed
   })
 
+// Waiting cancellation and POST acknowledgement must observe the same stored row
+// as the tab which claimed it, even when another tab still shows a temporary ID.
+export const prepareBatchCancellation = (id: number) =>
+  db.transaction('rw', db.pending, async () => {
+    const row = await db.pending.get(id)
+    if (!row) return
+    if (
+      row.jobStatus === JobStatus.Waiting ||
+      row.jobStatus === JobStatus.Error
+    ) {
+      await db.pending.delete(id)
+      return
+    }
+    if (row.jobStatus === JobStatus.Requested) {
+      await db.pending.update(id, { batchCancelRequested: true })
+      return { ...row, batchCancelRequested: true }
+    }
+    return row
+  })
+
+export const requeueRejectedBatch = (id: number) =>
+  db.transaction('rw', db.pending, async () => {
+    const row = await db.pending.get(id)
+    if (row?.jobStatus !== JobStatus.Requested) return
+    if (row.batchCancelRequested) await db.pending.delete(id)
+    else await db.pending.update(id, { jobStatus: JobStatus.Waiting })
+  })
+
+export const retryFailedBatch = (id: number, jobId: string) =>
+  db.transaction('rw', db.pending, async () => {
+    const row = await db.pending.get(id)
+    if (
+      row?.jobId === jobId &&
+      row.jobStatus === JobStatus.Error &&
+      !row.batchCancelStatus
+    ) {
+      await db.pending.update(id, {
+        jobStatus: JobStatus.Waiting,
+        batchCancelRequested: false
+      })
+    }
+  })
+
+export const acknowledgeBatch = (id: number, jobId: string) =>
+  db.transaction('rw', db.pending, async () => {
+    const row = await db.pending.get(id)
+    if (!row) throw new Error('Missing submitted batch')
+    const acknowledged = {
+      ...row,
+      jobId,
+      timestamp: Date.now(),
+      jobStatus: JobStatus.Queued
+    }
+    await db.pending.put(acknowledged)
+    return acknowledged
+  })
+
 export const addCompletedJobToDexie = async (imageDetails = {}) => {
   try {
     await db.transaction('rw', db.completed, async () => {

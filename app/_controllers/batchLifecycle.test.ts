@@ -325,6 +325,9 @@ describe('batched image requests', () => {
       ['a random model', { models: ['random'] }],
       ['any model', { models: [''] }]
     ])('uses one request per image with %s', async (_name, overrides) => {
+      jest
+        .spyOn(app.CreateImageRequest, 'getRandomModel')
+        .mockReturnValue('Deliberate')
       await queue({ numImages: 3, ...overrides })
 
       expect(allCached()).toHaveLength(3)
@@ -401,6 +404,96 @@ describe('batched image requests', () => {
   })
 
   describe('saving images', () => {
+    it('a different failed POST leaves acknowledged queued work pollable', async () => {
+      await submitBatch(3)
+      const active = app.cache.getPendingJob('horde-1')
+      app.cache.updatePendingJobV2({ ...active, jobStatus: JobStatus.Queued })
+      await queue({ numImages: 2, parentJobId: 'different-parent' })
+      horde.fetch.mockResolvedValueOnce(
+        response(400, { message: 'invalid params' })
+      )
+      await submitAll()
+      expect(app.cache.getPendingJob('horde-1').jobStatus).toBe(
+        JobStatus.Queued
+      )
+    })
+
+    it('failed local chunk insert cannot claim full submission success', async () => {
+      const add = app.dexie.pending.add.bind(app.dexie.pending)
+      jest
+        .spyOn(app.dexie.pending, 'add')
+        .mockImplementationOnce((...args: any[]) => add(...args))
+        .mockRejectedValueOnce(
+          new DOMException('Storage full', 'QuotaExceededError')
+        )
+      const result = await app.createImageJob(request({ numImages: 45 }))
+      expect(allCached()).toEqual([])
+      expect(await app.dexie.pending.count()).toBe(0)
+      expect(result.success).not.toBe(true)
+    })
+    it('retains a way to track or cancel a POST still in flight', async () => {
+      await queue({ numImages: 3 })
+      const fetch = horde.fetch.getMockImplementation()!
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      horde.fetch.mockImplementationOnce(async (...args) => {
+        const result = await fetch(...args)
+        await gate
+        return result
+      })
+      const submission = submitAll()
+      await waitFor(() => expect(horde.submissions).toHaveLength(1))
+      const job = allCached()[0]
+      expect(job.jobStatus).toBe(JobStatus.Requested)
+      await app.batchJobs.cancelPendingJob(job, true)
+      release()
+      await submission
+      expect(horde.deletes).toEqual(['horde-1'])
+      expect(await app.dexie.pending.count()).toBe(0)
+    })
+
+    it('stale poll cannot strand images returned from DELETE', async () => {
+      await submitBatch(3)
+      advance(61000)
+      horde.finish('horde-1', 1)
+      mockImages.validUrls = new Set()
+      let release!: () => void
+      horde.fetch.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = () => resolve(response(404))
+          })
+      )
+      const checking = poll()
+      await waitFor(() => expect(release).toBeDefined())
+      await app.batchJobs.cancelPendingJob(app.cache.getPendingJob('horde-1'))
+      expect(
+        app.cache.getPendingJob('horde-1').batchCancelStatus.generations
+      ).toHaveLength(1)
+      release()
+      await checking
+      expect(app.cache.getPendingJob('horde-1').jobStatus).not.toBe(
+        JobStatus.Error
+      )
+      mockImages.validUrls = null
+      await poll()
+      expect(await savedImages()).toHaveLength(1)
+    })
+
+    it('redraws a random sampler per image per selected model', async () => {
+      const draw = jest
+        .spyOn(app.CreateImageRequest, 'getRandomSampler')
+        .mockReturnValue('k_euler')
+      await queue({
+        numImages: 3,
+        sampler: 'random',
+        models: ['Deliberate', 'Other']
+      })
+      expect(allCached()).toHaveLength(6)
+      expect(draw).toHaveBeenCalledTimes(6)
+    })
     const submitBatch = async (numImages = 3, overrides = {}) => {
       await queue({ numImages, seed: '', ...overrides })
       await submitAll()

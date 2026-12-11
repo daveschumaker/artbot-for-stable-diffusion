@@ -46,7 +46,7 @@ import Guidance from 'app/_modules/AdvancedOptionsPanel/Guidance'
 import Denoise from 'app/_modules/AdvancedOptionsPanel/Denoise'
 import ClipSkip from 'app/_modules/AdvancedOptionsPanel/ClipSkip'
 import { baseHost, basePath } from 'BASE_PATH'
-import { showSuccessToast } from 'app/_utils/notificationUtils'
+import { showErrorToast, showSuccessToast } from 'app/_utils/notificationUtils'
 import { IconTrash } from '@tabler/icons-react'
 import { createImageJob } from 'app/_utils/V2/createImageJob'
 import { useInput } from 'app/_modules/InputProvider/context'
@@ -175,7 +175,14 @@ const ControlNetPage = () => {
 
     const inputToSubmit = { ...input }
 
-    await createImageJob(new CreateImageRequest(inputToSubmit))
+    const result = await createImageJob(new CreateImageRequest(inputToSubmit))
+    if (!result.success) {
+      setPending(false)
+      showErrorToast({
+        message: 'Could not queue this request. Your prompt is ready to retry.'
+      })
+      return
+    }
 
     if (!AppSettings.get('stayOnCreate')) {
       router.push('/pending')

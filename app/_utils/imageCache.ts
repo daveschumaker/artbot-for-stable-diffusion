@@ -16,6 +16,8 @@ import {
   JobStatus
 } from '_types'
 import {
+  acknowledgeBatch,
+  requeueRejectedBatch,
   addCompletedJobToDexie,
   addImageToDexie,
   claimPendingJobForSubmission,
@@ -31,14 +33,14 @@ import {
   deletePendingJob,
   setPendingJob,
   refreshPendingJobFromDb,
-  updateAllPendingJobsV2,
+  failWaitingSiblingsInCache,
   updatePendingJobId,
   updatePendingJobV2
 } from 'app/_controllers/pendingJobsCache'
 import { initBlob } from './blobUtils'
 import { promptMetadataText, withPromptMetadata } from './promptMetadata'
 import { isBatchRequest } from './batchRequests'
-import { checkBatchJob } from './batchJobs'
+import { cancelPendingJob, checkBatchJob } from './batchJobs'
 
 // Dynamically change fetch interval
 // (e.g., in cases where there are too many parallel requests)
@@ -123,29 +125,32 @@ const submitJob = async (imageParams: CreateImageJob) => {
     const data = await createNewImage(imageParams)
     const { success, jobId, status, message = '' } = data || {}
 
-    // Skip for now and try again soon...
-    if (
-      !success &&
-      status === 'MAX_REQUEST_LIMIT' &&
-      FETCH_INTERVAL_SEC < 15000
-    ) {
-      FETCH_INTERVAL_SEC += 1000
-      imageParams.jobStatus = JobStatus.Waiting
-      updatePendingJobV2(imageParams)
-      return
-    }
-
-    // Handle condition where API ignores request.
-    // Probably rate limited?
-    if (!success && !jobId && !status) {
-      imageParams.jobStatus = JobStatus.Waiting
-      updatePendingJobV2(imageParams)
+    const rateLimited =
+      !success && status === 'MAX_REQUEST_LIMIT' && FETCH_INTERVAL_SEC < 15000
+    if (rateLimited || (!success && !jobId && !status)) {
+      if (rateLimited) FETCH_INTERVAL_SEC += 1000
+      if (isBatchRequest(imageParams)) {
+        await requeueRejectedBatch(imageParams.id)
+        await refreshPendingJobFromDb(imageParams.id, imageParams.jobId)
+      } else {
+        imageParams.jobStatus = JobStatus.Waiting
+        updatePendingJobV2(imageParams)
+      }
       return
     }
 
     // Success! jobId has changed.
     if (success && jobId) {
       FETCH_INTERVAL_SEC = CREATE_NEW_JOB_INTERVAL
+
+      if (isBatchRequest(imageParams)) {
+        const job = await acknowledgeBatch(imageParams.id, jobId)
+        updatePendingJobId(imageParams.jobId, jobId)
+        setPendingJob(job)
+        if (job.batchCancelRequested) await cancelPendingJob(job)
+        else await checkBatchJob(job)
+        return { success: true }
+      }
 
       // This replaces ArtBot generated jobId with jobId from API.
       updatePendingJobId(imageParams.jobId, jobId)
@@ -156,11 +161,6 @@ const submitJob = async (imageParams: CreateImageJob) => {
       imageParams.jobStatus = JobStatus.Queued
 
       updatePendingJobV2(imageParams)
-
-      if (isBatchRequest(imageParams)) {
-        await checkBatchJob(imageParams)
-        return { success: true }
-      }
 
       const jobDetailsFromApi = (await checkImageJob(jobId)) || {}
 
@@ -223,9 +223,7 @@ const submitJob = async (imageParams: CreateImageJob) => {
           errorMessage: message
         })
 
-        updateAllPendingJobsV2(JobStatus.Error, {
-          errorMessage: message
-        })
+        failWaitingSiblingsInCache(imageParams.parentJobId, message)
       }
 
       if (imageParams.source_image) {
@@ -264,9 +262,10 @@ const submitJob = async (imageParams: CreateImageJob) => {
         jobStatus: JobStatus.Error,
         errorMessage: 'An unknown error occurred...'
       })
-      updateAllPendingJobsV2(JobStatus.Error, {
-        errorMessage: 'An unknown error occurred...'
-      })
+      failWaitingSiblingsInCache(
+        imageParams.parentJobId,
+        'An unknown error occurred...'
+      )
     }
 
     console.log(`Error: Unable to send job to API`)

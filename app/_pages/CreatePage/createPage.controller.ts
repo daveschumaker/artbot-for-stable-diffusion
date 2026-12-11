@@ -5,7 +5,7 @@ import { Dispatch } from 'react'
 import { getCanvasStore, resetSavedDrawingState } from 'app/_store/canvasStore'
 import { SetInput } from '_types'
 import { logDataForDebugging } from 'app/_utils/debugTools'
-import { showSuccessToast } from 'app/_utils/notificationUtils'
+import { showErrorToast, showSuccessToast } from 'app/_utils/notificationUtils'
 import { SourceProcessing, savePromptHistory } from 'app/_utils/promptUtils'
 import { createImageJob } from 'app/_utils/V2/createImageJob'
 import PromptInputSettings from 'app/_data-models/PromptInputSettings'
@@ -107,17 +107,23 @@ export const handleCreateClick = async ({
 
   savePromptHistory(input.prompt)
 
-  if (!AppSettings.get('savePromptOnCreate')) {
-    setInput({ prompt: '' })
-  }
-
   logDataForDebugging({
     name: 'index#handle_submit.CreateImageRequest',
 
     data: new CreateImageRequest(inputToSubmit)
   })
 
-  await createImageJob(new CreateImageRequest(inputToSubmit))
+  const result = await createImageJob(new CreateImageRequest(inputToSubmit))
+  if (!result.success) {
+    setPending(false)
+    showErrorToast({
+      message: 'Could not queue this request. Your prompt is ready to retry.'
+    })
+    return
+  }
+  if (!AppSettings.get('savePromptOnCreate')) {
+    setInput({ prompt: '' })
+  }
 
   if (!AppSettings.get('stayOnCreate') && !disableRedirect) {
     if (!AppSettings.get('saveInputOnCreate')) {
