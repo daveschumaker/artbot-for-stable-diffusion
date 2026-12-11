@@ -29,6 +29,9 @@ const { values } = parseArgs({
     'no-op-only': { type: 'boolean', default: false },
     'batch-only': { type: 'boolean', default: false },
     'reload-only': { type: 'boolean', default: false },
+    // Turn on "Batch image requests" before the ten-image scenario: expect
+    // one request with params.n = 10 instead of ten single-image requests.
+    batching: { type: 'boolean', default: false },
     lane: { type: 'string', default: 'all' }
   }
 })
@@ -247,8 +250,21 @@ async function lane(name, target) {
       context = await launch(run.profile, network, backend, errors)
     }
     if (!values['no-op-only']) {
+      const batching = values.batching
+      const prompt = 'a cat wearing sunglasses, regression comparison'
       const page = await context.newPage()
       await ready(page, 'create', appPath)
+      if (batching) {
+        await page.evaluate(() => {
+          const config = JSON.parse(localStorage.getItem('appConfig') || '{}')
+          localStorage.setItem(
+            'appConfig',
+            JSON.stringify({ ...config, batchImageRequests: true })
+          )
+        })
+        await page.reload()
+        await ready(page, 'create', appPath)
+      }
       // Make reset completion observable even if the saved prompt was empty.
       // Nothing is submitted until the real scenario prompt is filled below.
       await page
@@ -278,39 +294,47 @@ async function lane(name, target) {
       await page.getByTitle('Create new image').first().click()
       await expect
         .poll(() => backend.submissions.length, { timeout: 45000 })
-        .toBeGreaterThanOrEqual(3)
+        .toBeGreaterThanOrEqual(batching ? 1 : 3)
       console.log(
         `${name}: batch submitted; ${JSON.stringify(backend.summary())}`
       )
       await page.goto(`${ORIGIN}${appPath}/pending`)
       await page.reload()
       await page.waitForFunction(() => Boolean(window._artbotDb?.pending))
-      await expect
-        .poll(() =>
-          page.evaluate(
-            async () =>
-              (await window._artbotDb.pending.toArray()).filter(
-                (r) =>
-                  r.prompt === 'a cat wearing sunglasses, regression comparison'
-              ).length
-          )
+      const queued = () =>
+        page.evaluate(
+          async (text) =>
+            (await window._artbotDb.pending.toArray())
+              .filter((r) => r.prompt === text)
+              .map((r) => r.batchSize ?? 1),
+          prompt
         )
-        .toBe(10)
+      await expect
+        .poll(queued)
+        .toEqual(batching ? [10] : Array(10).fill(1))
       result.checks.push(
-        'all ten requests retained through fast navigation and reload'
+        batching
+          ? 'the ten-image request retained as one batched request through fast navigation and reload'
+          : 'all ten requests retained through fast navigation and reload'
       )
       await save()
       if (values['reload-only']) {
         result.status = 'passed'
         return
       }
-      // Drain the first half so the app's concurrency limit can admit the rest.
-      // Interrupt polling after all POSTs are acknowledged; ambiguous POST
-      // delivery needs an explicit retry scenario, not automatic resubmission.
-      backend.releaseFirst(5)
-      await expect
-        .poll(() => backend.submissions.length, { timeout: 60000 })
-        .toBe(10)
+      if (batching) {
+        // One request: interrupt it while it is still running.
+        await page.waitForTimeout(3000)
+        assert.equal(backend.submissions.length, 1)
+      } else {
+        // Drain the first half so the app's concurrency limit can admit the rest.
+        // Interrupt polling after all POSTs are acknowledged; ambiguous POST
+        // delivery needs an explicit retry scenario, not automatic resubmission.
+        backend.releaseFirst(5)
+        await expect
+          .poll(() => backend.submissions.length, { timeout: 60000 })
+          .toBe(10)
+      }
       backend.setOutage(true)
       await page.waitForTimeout(6500)
       await context.close()
@@ -332,37 +356,45 @@ async function lane(name, target) {
           intervals: [1000]
         })
         .toBe(initialCount + 10)
-      const rows = await second.evaluate(async () =>
-        (await window._artbotDb.completed.toArray())
-          .filter(
-            (r) =>
-              r.prompt === 'a cat wearing sunglasses, regression comparison'
-          )
-          .map((r) => ({
-            jobId: r.jobId,
-            parentJobId: r.parentJobId,
-            numImages: r.numImages,
-            seed: r.seed
-          }))
+      const rows = await second.evaluate(
+        async (text) =>
+          (await window._artbotDb.completed.toArray())
+            .filter((r) => r.prompt === text)
+            .map((r) => ({
+              jobId: r.jobId,
+              parentJobId: r.parentJobId,
+              hordeRequestId: r.hordeRequestId,
+              numImages: r.numImages,
+              seed: r.seed
+            })),
+        prompt
       )
       assert.equal(rows.length, 10)
       assert.equal(new Set(rows.map((r) => r.jobId)).size, 10)
       assert.equal(new Set(rows.map((r) => r.parentJobId)).size, 1)
       assert.equal(
         backend.submissions.length,
-        10,
+        batching ? 1 : 10,
         'Duplicate or missing Horde submissions'
       )
       assert.ok(
         backend.summary().maxActive <= 10,
         'Exceeded signed-in concurrency limit'
       )
-      assert.ok(backend.submissions.every((s) => s.params.n === 1))
+      if (batching) {
+        assert.equal(backend.submissions[0].params.n, 10)
+        assert.ok(rows.every((r) => r.hordeRequestId === 'comparison-job-1'))
+        assert.equal(new Set(rows.map((r) => r.seed)).size, 10)
+      } else {
+        assert.ok(backend.submissions.every((s) => s.params.n === 1))
+      }
       const after = await audit(context, network, `${name}-batch.json`)
       preserves(before, after, ['pending', 'settings'])
       result.batch = { rows, ...backend.summary() }
       result.checks.push(
-        'ten-image batch survives navigation, reload, API outage, browser restart, and primary-tab close; ten unique completions and submissions'
+        batching
+          ? 'one batched ten-image request survives navigation, reload, API outage, browser restart, and primary-tab close; ten unique completions from one submission'
+          : 'ten-image batch survives navigation, reload, API outage, browser restart, and primary-tab close; ten unique completions and submissions'
       )
     }
     assert.deepEqual(errors, [], 'Uncaught browser errors')

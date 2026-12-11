@@ -129,7 +129,13 @@ export function createHorde({ basePath = '/artbot' } = {}) {
           )
         }
         if (url.hostname.endsWith('.r2.cloudflarestorage.com')) {
-          const id = url.pathname.split('/').pop().replace('.webp', '')
+          // `<job>.webp` for single-image requests, `<job>--<n>.webp` for
+          // each image of a batched request.
+          const [id, image = '0'] = url.pathname
+            .split('/')
+            .pop()
+            .replace('.webp', '')
+            .split('--')
           const job = jobs.get(id)
           if (!job)
             return route.fulfill(json({ message: 'unknown image' }, 404))
@@ -138,7 +144,11 @@ export function createHorde({ basePath = '/artbot' } = {}) {
               width: job.width,
               height: job.height,
               channels: 3,
-              background: { r: 20 + job.index, g: 80, b: 160 }
+              background: {
+                r: 20 + job.index,
+                g: 80 + Number(image),
+                b: 160
+              }
             }
           })
             .webp()
@@ -209,6 +219,7 @@ export function createHorde({ basePath = '/artbot' } = {}) {
             submissions.push(body)
             jobs.set(id, {
               index,
+              n: Number(body.params.n) || 1,
               width: body.params.width,
               height: body.params.height,
               model: body.models[0],
@@ -238,7 +249,7 @@ export function createHorde({ basePath = '/artbot' } = {}) {
                 json({
                   done,
                   faulted: false,
-                  finished: done ? 1 : 0,
+                  finished: done ? job.n : 0,
                   processing: done ? 0 : 1,
                   waiting: 0,
                   wait_time: done ? 0 : 60,
@@ -254,19 +265,30 @@ export function createHorde({ basePath = '/artbot' } = {}) {
                 faulted: false,
                 kudos: 5,
                 shared: false,
-                generations: done
-                  ? [
-                      {
-                        id: `generation-${job.index}`,
-                        img: `https://fixture.r2.cloudflarestorage.com/${id}.webp`,
-                        seed: String(1000 + job.index),
+                generations: !done
+                  ? []
+                  : job.n === 1
+                    ? [
+                        {
+                          id: `generation-${job.index}`,
+                          img: `https://fixture.r2.cloudflarestorage.com/${id}.webp`,
+                          seed: String(1000 + job.index),
+                          model: job.model,
+                          censored: false,
+                          worker_id: 'fixture-worker',
+                          worker_name: 'Regression fixture'
+                        }
+                      ]
+                    : Array.from({ length: job.n }, (_, image) => ({
+                        id: `generation-${job.index}-${image}`,
+                        img: `https://fixture.r2.cloudflarestorage.com/${id}--${image}.webp`,
+                        seed: String(1000 + job.index * 100 + image),
                         model: job.model,
                         censored: false,
+                        state: 'ok',
                         worker_id: 'fixture-worker',
                         worker_name: 'Regression fixture'
-                      }
-                    ]
-                  : []
+                      }))
               })
             )
           }
