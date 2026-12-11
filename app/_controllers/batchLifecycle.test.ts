@@ -768,6 +768,19 @@ describe('batched image requests', () => {
       })
     })
 
+    it('keeps an acknowledged batch during stale queue cleanup', async () => {
+      await submitBatch(2)
+      const job = app.cache.getPendingJob('horde-1')
+      app.cache.updatePendingJobV2({ ...job, jobStatus: JobStatus.Queued })
+      await app.database.deleteQueuedFromPending()
+      await app.cache.deletePendingJobs()
+      await app.cache.initLoadPendingJobsFromDb()
+      horde.finishAll('horde-1')
+      await poll()
+      expect(await savedImages()).toHaveLength(2)
+      expect(horde.submissions).toHaveLength(1)
+    })
+
     it('keeps saved images when the Horde drops a part-finished request', async () => {
       await submitBatch(3)
       horde.finish('horde-1', 1)
