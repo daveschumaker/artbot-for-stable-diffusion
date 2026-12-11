@@ -1,12 +1,16 @@
 import { AiHordeEmbedding, Common, SavedLora } from '_types/artbot'
 import { CONTROL_TYPES, SourceProcessing } from '_types/horde'
+import {
+  DEFAULT_DENOISING_STRENGTH,
+  normalizeDenoisingStrength
+} from 'app/_utils/denoisingStrength'
 
 class DefaultPromptInput {
   canvasData?: any | null = ''
   cfg_scale: number = 5
   clipskip: number = 1
   control_type: CONTROL_TYPES = '' as CONTROL_TYPES
-  denoising_strength: number | Common.Empty = 0.75
+  denoising_strength: number | Common.Empty = DEFAULT_DENOISING_STRENGTH
   facefixer_strength: number = 0.75
   height: number = 1024
   hires: boolean = false
@@ -60,6 +64,9 @@ class DefaultPromptInput {
       Object.fromEntries(
         Object.entries(params).filter(([, value]) => value !== undefined)
       )
+    )
+    this.denoising_strength = normalizeDenoisingStrength(
+      this.denoising_strength
     )
   }
 }

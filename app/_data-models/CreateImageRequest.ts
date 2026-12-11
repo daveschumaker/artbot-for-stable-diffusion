@@ -7,6 +7,10 @@ import { SourceProcessing } from 'app/_utils/promptUtils'
 import AppSettings from './AppSettings'
 import DefaultPromptInput from './DefaultPromptInput'
 import { CONTROL_TYPES } from '_types/horde'
+import {
+  DEFAULT_DENOISING_STRENGTH,
+  normalizeDenoisingStrength
+} from 'app/_utils/denoisingStrength'
 
 interface IRandomSampler {
   source_processing: string
@@ -82,7 +86,7 @@ class CreateImageRequest {
     cfg_scale = 7,
     clipskip = 1,
     control_type = '' as CONTROL_TYPES,
-    denoising_strength = 0.75,
+    denoising_strength = DEFAULT_DENOISING_STRENGTH,
     facefixer_strength = 0.75,
     height = 512,
     hires = false,
@@ -204,7 +208,7 @@ class CreateImageRequest {
       source_processing === SourceProcessing.Img2Img ||
       source_processing === SourceProcessing.InPainting
     ) {
-      this.denoising_strength = Number(denoising_strength)
+      this.denoising_strength = normalizeDenoisingStrength(denoising_strength)
     } else {
       this.denoising_strength = Common.Empty
     }
@@ -267,7 +271,7 @@ class CreateImageRequest {
           return
         }
 
-        this.multiDenoise.push(Number(value))
+        this.multiDenoise.push(normalizeDenoisingStrength(value))
       })
     }
 

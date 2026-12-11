@@ -102,6 +102,31 @@ const scenarios: Array<[string, any, (request: any) => unknown]> = [
 ]
 
 describe('requests sent to the AI Horde', () => {
+  it.each([
+    [0, 0.01],
+    ['0.00', 0.01],
+    [0.01, 0.01],
+    [0.325, 0.325],
+    [1, 1],
+    [2, 1],
+    [-1, 0.01],
+    [undefined, 0.75],
+    ['', 0.75],
+    ['invalid', 0.75]
+  ])('sends denoising strength %p as %p', (stored, expected) => {
+    for (const mode of [
+      SourceProcessing.Img2Img,
+      SourceProcessing.InPainting
+    ]) {
+      const request = build({
+        source_image: 'image',
+        source_processing: mode,
+        denoising_strength: stored
+      })
+      expect(request.params.denoising_strength).toBe(expected)
+    }
+  })
+
   beforeEach(() => {
     localStorage.clear()
     sessionStorage.clear()
