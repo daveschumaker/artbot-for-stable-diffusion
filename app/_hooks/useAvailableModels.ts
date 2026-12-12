@@ -1,8 +1,13 @@
-import { client_fetchModelDetailsV2 } from 'app/_api/client_fetchModelDetailsV2'
-import { client_fetchModelsAvailableV2 } from 'app/_api/client_fetchModelsAvailableV2'
-import DefaultPromptInput from 'app/_data-models/DefaultPromptInput'
+import { useEffect, useMemo, useState } from 'react'
+import { useStore } from 'statery'
+import AppSettings, { SETTINGS_EVENT } from 'app/_data-models/AppSettings'
+import type DefaultPromptInput from 'app/_data-models/DefaultPromptInput'
 import ImageModels from 'app/_data-models/ImageModels'
-import { useCallback, useEffect, useState } from 'react'
+import { modelStore } from 'app/_store/modelStore'
+import { SELECTION_KEY } from 'app/_backup/platform'
+
+const readHidden = (): Record<string, boolean> =>
+  AppSettings.get('hiddenModels') || {}
 
 export function useAvailableModels({
   input,
@@ -13,26 +18,53 @@ export function useAvailableModels({
   filterNsfw?: boolean
   sort?: string
 }) {
-  const [filteredModels, setFilteredModels] = useState<any[]>([])
+  // GlobalDataSync owns both requests and refreshes the store in the background.
+  const { availableModels, modelDetails } = useStore(modelStore)
+  const { source_image, source_mask, source_processing } = input
+  const [hidden, setHidden] = useState(readHidden)
+  useEffect(() => {
+    const refresh = () => setHidden(readHidden())
+    const onStorage = (event: StorageEvent) => {
+      if (
+        !event.key ||
+        event.key === 'appConfig' ||
+        event.key === SELECTION_KEY
+      )
+        refresh()
+    }
+    window.addEventListener(SETTINGS_EVENT, refresh)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener(SETTINGS_EVENT, refresh)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [])
 
-  const loadModels = useCallback(async () => {
-    await client_fetchModelDetailsV2()
-    await client_fetchModelsAvailableV2()
-
-    const validModels = ImageModels.getValidModels({
-      input,
+  const filteredModels = useMemo(
+    () =>
+      ImageModels.getValidModels({
+        input: { source_image, source_mask, source_processing },
+        availableModels,
+        modelDetails,
+        hidden,
+        filterNsfw,
+        sort
+      }),
+    [
+      source_image,
+      source_mask,
+      source_processing,
+      availableModels,
+      modelDetails,
+      hidden,
       filterNsfw,
       sort
-    })
-
-    setFilteredModels(validModels)
-  }, [filterNsfw, input, sort])
-
-  useEffect(() => {
-    loadModels()
-  }, [loadModels])
-
-  const modelsOptions = ImageModels.dropdownOptions({ filteredModels })
+    ]
+  )
+  const modelsOptions = useMemo(
+    () => ImageModels.dropdownOptions({ filteredModels }),
+    [filteredModels]
+  )
 
   return [modelsOptions, filteredModels]
 }

@@ -12,7 +12,6 @@ import { modelStore } from 'app/_store/modelStore'
 import TooltipComponent from 'app/_components/TooltipComponent'
 import NiceModal from '@ebay/nice-modal-react'
 import ShowSettingsDropDown from './ShowSettingsDropdown'
-import ImageModels from 'app/_data-models/ImageModels'
 import { useInput } from 'app/_modules/InputProvider/context'
 import styles from './component.module.css'
 import OptionsRow from 'app/_modules/AdvancedOptionsPanelV2/OptionsRow'
@@ -54,22 +53,7 @@ const SelectModel = ({
     setInput({ models: [...modelArray], sampler })
   }
 
-  const modelerOptions = (imageParams: any) => {
-    let modelsArray =
-      ImageModels.getValidModels({ input: imageParams, filterNsfw: false }) ||
-      []
-
-    modelsArray.push({
-      name: 'random',
-      value: 'random',
-      label: 'Random!',
-      count: 1
-    })
-
-    return modelsArray
-  }
-
-  const modelsValue = modelerOptions(input).filter((option: any) => {
+  const modelsValue = modelsOptions.filter((option) => {
     return input?.models?.indexOf(option.value) >= 0
   })
 
@@ -131,7 +115,6 @@ const SelectModel = ({
     return modelsOptions
   }
 
-  // let selectValue = ImageModels.dropdownValue(input)
   let selectValue: any = modelsValue
   let selectDisabled = disabled
 

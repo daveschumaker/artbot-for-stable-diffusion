@@ -14,17 +14,24 @@ class ImageModels {
 
   static getValidModels = ({
     input,
+    availableModels = modelStore.state.availableModels,
+    modelDetails = modelStore.state.modelDetails,
+    hidden = AppSettings.get('hiddenModels') || {},
     sort = 'workers',
     filterNsfw = false,
     showHidden = false
   }: {
-    input: DefaultPromptInput
+    input: Pick<
+      DefaultPromptInput,
+      'source_image' | 'source_mask' | 'source_processing'
+    >
+    availableModels?: typeof modelStore.state.availableModels
+    modelDetails?: typeof modelStore.state.modelDetails
+    hidden?: Record<string, boolean>
     sort?: string
     filterNsfw?: boolean
     showHidden?: boolean
   }) => {
-    let { availableModels, modelDetails } = modelStore.state
-    const hidden = AppSettings.get('hiddenModels') || {}
     const modelsArray: Array<any> = []
 
     const isImg2Img =
@@ -33,7 +40,7 @@ class ImageModels {
       input.source_processing === SourceProcessing.InPainting
     const isInpainting = input.source_image || input.source_mask ? true : false
 
-    for (const [key] of Object.entries(availableModels)) {
+    for (const key of Object.keys(availableModels)) {
       const modelName = availableModels[key].name
       if (
         filterNsfw &&
@@ -126,26 +133,26 @@ class ImageModels {
         label: `${displayName} (${availableModels[key].count})`,
         count: availableModels[key].count
       })
+    }
 
-      if (sort === 'workers') {
-        modelsArray.sort((a: any, b: any) => {
-          if (typeof a.count === 'undefined' || isNaN(a.count)) {
-            return 0
-          }
-
-          if (typeof b.count === 'undefined' || isNaN(b.count)) {
-            return 0
-          }
-
-          if (a.count < b.count) {
-            return 1
-          }
-          if (a.count > b.count) {
-            return -1
-          }
+    if (sort === 'workers') {
+      modelsArray.sort((a: any, b: any) => {
+        if (typeof a.count === 'undefined' || isNaN(a.count)) {
           return 0
-        })
-      }
+        }
+
+        if (typeof b.count === 'undefined' || isNaN(b.count)) {
+          return 0
+        }
+
+        if (a.count < b.count) {
+          return 1
+        }
+        if (a.count > b.count) {
+          return -1
+        }
+        return 0
+      })
     }
 
     return modelsArray
