@@ -47,6 +47,12 @@ export default function GenerationSettingsPanel() {
           Random models, samplers and orientations still use one request per
           image.
         </p>
+        {values.batchImageRequests && (
+          <p className="text-sm">
+            With random seeds, a worker can report the same seed for different
+            images in a batch. Reusing that seed may give a different image.
+          </p>
+        )}
       </Section>
       <Section>
         <NativeSettingSelect
