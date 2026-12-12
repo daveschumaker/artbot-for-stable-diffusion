@@ -3,18 +3,20 @@ import { act, renderHook } from '@testing-library/react'
 import { JobStatus } from '_types'
 import { batchRecoveryLabel } from 'app/_utils/batchRequests'
 import {
-  getAllPendingJobs,
+  createPanelSnapshotReader,
   pendingJobsRevision
 } from 'app/_controllers/pendingJobsCache'
 import usePendingJobs from './usePendingJobs'
 
 jest.mock('app/_controllers/pendingJobsCache', () => ({
-  getAllPendingJobs: jest.fn(),
+  createPanelSnapshotReader: jest.fn(),
   pendingJobsRevision: jest.fn()
 }))
 
 it('refreshes the mounted panel across cancellation, saving and expiry', () => {
   jest.useFakeTimers()
+  const read = jest.fn().mockReturnValue({ done: [], other: [] })
+  jest.mocked(createPanelSnapshotReader).mockReturnValue(read)
   const { result, unmount } = renderHook(usePendingJobs)
   const row = {
     jobId: 'horde',
@@ -25,7 +27,7 @@ it('refreshes the mounted panel across cancellation, saving and expiry', () => {
   let revision = 0
   const tick = (changes: object) => {
     jest.mocked(pendingJobsRevision).mockReturnValue(++revision)
-    jest.mocked(getAllPendingJobs).mockReturnValue([{ ...row, ...changes }])
+    read.mockReturnValue({ done: [], other: [{ ...row, ...changes }] })
     act(() => {
       jest.advanceTimersByTime(250)
     })
@@ -43,11 +45,11 @@ it('refreshes the mounted panel across cancellation, saving and expiry', () => {
       jobStatus: JobStatus.Error,
       batchCancelRequested: true
     })
-    const reads = jest.mocked(getAllPendingJobs).mock.calls.length
+    const reads = read.mock.calls.length
     act(() => {
       jest.advanceTimersByTime(1000)
     })
-    expect(getAllPendingJobs).toHaveBeenCalledTimes(reads)
+    expect(read).toHaveBeenCalledTimes(reads)
     expect(expired.batchCancelRequested).toBe(true)
     expect(batchRecoveryLabel(expired)).toBeUndefined()
   } finally {

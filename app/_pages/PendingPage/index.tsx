@@ -22,6 +22,7 @@ import FlexRow from 'app/_components/FlexRow'
 import { IconFilter, IconInfoTriangle, IconSettings } from '@tabler/icons-react'
 import { Button } from 'app/_components/Button'
 import FilterOptions from './FilterOptions'
+import { filterPendingBuckets } from 'app/_modules/PendingPanel/usePendingJobs'
 import Accordion from 'app/_components/Accordion'
 import AccordionItem from 'app/_components/AccordionItem'
 import MaxWidth from 'app/_components/MaxWidth'
@@ -102,35 +103,13 @@ const PendingPage = () => {
 
   const inProgress = [].concat(processing, queued, waiting)
 
-  let sorted = [...done, ...processing, ...queued, ...waiting, ...error].filter(
-    (job) => {
-      if (filter === 'all') {
-        return true
-      }
-
-      if (filter === 'done') {
-        return job.jobStatus === JobStatus.Done
-      }
-
-      if (filter === 'waiting') {
-        return job.jobStatus === JobStatus.Waiting
-      }
-
-      if (filter === 'processing') {
-        return (
-          job.jobStatus === JobStatus.Processing ||
-          job.jobStatus === JobStatus.Queued ||
-          job.jobStatus === JobStatus.Requested
-        )
-      }
-
-      if (filter === 'error') {
-        return job.jobStatus === JobStatus.Error
-      }
-    }
-  )
-
-  sorted = sorted.sort((a: any = {}, b: any = {}) => {
+  const sorted = filterPendingBuckets(filter, [
+    done,
+    processing,
+    queued,
+    waiting,
+    error
+  ]).sort((a: any = {}, b: any = {}) => {
     if (a.id < b.id) {
       return -1
     }

@@ -149,6 +149,33 @@ export const getAllPendingJobs = (status?: JobStatus): Array<any> => {
   )
 }
 
+export const createPanelSnapshotReader = () => {
+  const copies = new WeakMap<IPendingJob, IPendingJob>()
+  let previousDone: IPendingJob[] = []
+  return () => {
+    const done: IPendingJob[] = []
+    const other: IPendingJob[] = []
+    for (const job of Object.values(pendingJobs)) {
+      if (job.jobStatus !== JobStatus.Done) {
+        other.push(cloneDeep(job))
+        continue
+      }
+      let copy = copies.get(job)
+      if (!copy) {
+        copy = cloneDeep(job)
+        copies.set(job, copy)
+      }
+      done.push(copy)
+    }
+    if (
+      done.length !== previousDone.length ||
+      done.some((job, index) => job !== previousDone[index])
+    )
+      previousDone = done
+    return { done: previousDone, other }
+  }
+}
+
 export const getActivePendingJobs = () =>
   Object.values(pendingJobs)
     .filter(

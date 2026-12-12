@@ -1,4 +1,5 @@
 import {
+  createPanelSnapshotReader,
   initLoadPendingJobsFromDb,
   refreshPendingJobFromDb,
   deletePendingJobs,
@@ -36,6 +37,26 @@ describe('Pending Jobs Tests', () => {
     await deletePendingJobs()
     ;(allPendingJobs as jest.Mock).mockClear()
     ;(deletePendingJobFromDb as jest.Mock).mockClear()
+  })
+
+  it('reuses Done cards through progress and refreshes changed or removed cards', async () => {
+    const read = createPanelSnapshotReader()
+    setPendingJob({ ...mockJob, jobStatus: JobStatus.Done })
+    const initial = read().done
+    setPendingJob({
+      ...mockJob,
+      id: 2,
+      jobId: 'two',
+      jobStatus: JobStatus.Processing
+    })
+    expect(read().done).toBe(initial)
+    updatePendingJobProperties('two', { jobStatus: JobStatus.Done })
+    expect(read().done).toHaveLength(2)
+    expect(read().done[0]).toBe(initial[0])
+    updatePendingJobProperties('123', { favorited: true })
+    expect(read().done[0].favorited).toBe(true)
+    await deletePendingJob('123')
+    expect(read().done.map((job) => job.jobId)).toEqual(['two'])
   })
 
   it('initializes pending jobs from DB', async () => {

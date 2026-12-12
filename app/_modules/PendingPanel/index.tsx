@@ -10,9 +10,8 @@ import {
 } from '@tabler/icons-react'
 import styles from './pendingPanel.module.css'
 import FlexRow from 'app/_components/FlexRow'
-import usePendingJobs from './usePendingJobs'
-import { JobStatus } from '_types'
-import { useCallback, useState } from 'react'
+import usePendingJobs, { filterPendingBuckets } from './usePendingJobs'
+import { useMemo, useState } from 'react'
 import FilterOptions from 'app/_pages/PendingPage/FilterOptions'
 import PendingSettings from 'app/_pages/PendingPage/PendingSettings'
 import ClearJobs from 'app/_pages/PendingPage/ClearJobs'
@@ -28,50 +27,17 @@ export default function PendingPanel() {
   const [showSettingsDropdown, setShowSettingsDropdown] = useState(false)
   const [sort, setSort] = useState('old')
 
-  if (sort === 'old') {
-    done.sort((a, b) => a.timestamp - b.timestamp)
-  } else if (sort === 'new') {
-    done.sort((a, b) => b.timestamp - a.timestamp)
-  }
-
-  const jobs = [...done, ...processing, ...queued, ...waiting, ...error]
-
-  const filterJobs = useCallback(() => {
-    let filterJobs = [
-      ...done,
-      ...processing,
-      ...queued,
-      ...waiting,
-      ...error
-    ].filter((job) => {
-      if (filter === 'all') {
-        return true
-      }
-
-      if (filter === 'done') {
-        return job.jobStatus === JobStatus.Done
-      }
-
-      if (filter === 'waiting') {
-        return job.jobStatus === JobStatus.Waiting
-      }
-
-      if (filter === 'processing') {
-        return (
-          job.jobStatus === JobStatus.Processing ||
-          job.jobStatus === JobStatus.Queued
-        )
-      }
-
-      if (filter === 'error') {
-        return job.jobStatus === JobStatus.Error
-      }
-    })
-
-    return filterJobs
-  }, [done, error, filter, processing, queued, waiting])
-
-  let filteredJobs = filterJobs()
+  const sortedDone = useMemo(
+    () =>
+      [...done].sort((left, right) =>
+        sort === 'old'
+          ? left.timestamp - right.timestamp
+          : right.timestamp - left.timestamp
+      ),
+    [done, sort]
+  )
+  const buckets = [sortedDone, processing, queued, waiting, error]
+  const filteredJobs = filterPendingBuckets(filter, buckets)
   return (
     <div className={styles.PendingPanelWrapper}>
       <FlexRow gap={4} pb={8}>
@@ -90,7 +56,7 @@ export default function PendingPanel() {
             filter={filter}
             setFilter={setFilter}
             jobs={[done, processing, queued, waiting, error]}
-            jobCount={jobs.length}
+            jobCount={buckets.reduce((count, rows) => count + rows.length, 0)}
             setShowFilterDropdown={setShowFilterDropdown}
           />
         )}
@@ -98,10 +64,11 @@ export default function PendingPanel() {
           <PendingSettings setShowSettingsDropdown={setShowSettingsDropdown} />
         )}
         <FlexRow>
-          <ClearJobs filter={'all'} pendingImages={jobs} size="small" />
+          <ClearJobs filter={'all'} size="small" />
         </FlexRow>
         <FlexRow gap={4} style={{ justifyContent: 'flex-end' }}>
           <Button
+            aria-label="Filter image queue"
             onClick={() => setShowFilterDropdown(true)}
             size="square-small"
           >
