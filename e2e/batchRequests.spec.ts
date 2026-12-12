@@ -150,6 +150,30 @@ const requestImages = async (page: Page, prompt: string, count: number) => {
   await page.getByTitle('Create new image').first().click()
 }
 
+test('blank or excessive combinations cannot discard a draft or submit partial work', async ({
+  page
+}) => {
+  await mockBackend(page)
+  await enableBatching(page)
+  await page.goto('/artbot/create')
+  const prompt = page.getByPlaceholder('Describe your image')
+  for (const text of ['{|}', '{sun| }', '{a|b}'.repeat(40)]) {
+    await prompt.fill(text)
+    await expect(page.getByTitle('Create new image').first()).toBeDisabled()
+    await expect(
+      page
+        .getByRole('alert')
+        .filter({ hasText: /empty|1,000/ })
+        .first()
+    ).toBeVisible()
+    await prompt.press('Control+Enter')
+    await expect(prompt).toHaveValue(text)
+  }
+  await prompt.fill('sun {rising|}')
+  await expect(page.getByTitle('Create new image').first()).toBeEnabled()
+  expect(await db(page, 'return db.pending.count()')).toBe(0)
+})
+
 test('recovers an accepted batch on reload when a backup blocks acknowledgement', async ({
   page
 }) => {

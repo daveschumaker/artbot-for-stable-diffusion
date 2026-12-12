@@ -6,7 +6,7 @@ import { promptMatrix } from './promptUtils'
 import { perImageReason, splitIntoRequests } from './batchRequests'
 
 type Values = string | number[]
-interface PlanInput {
+export interface PlanInput {
   numImages: number
   models?: string[]
   sampler?: string
@@ -70,13 +70,41 @@ function dimensions(input: PlanInput) {
           : DEFAULT_SAMPLER_ARRAY
     axes.push(samplers.map((sampler) => ({ sampler })))
   }
-  axes.push(promptMatrix(input.prompt).map((prompt) => ({ prompt })))
-  axes.push(promptMatrix(input.negative).map((negative) => ({ negative })))
   return axes.filter((axis) => axis.length)
 }
 
-export function expandSubmission(input: CreateImageRequest) {
+export const MAX_SUBMISSION_IMAGES = 1000
+
+function inspectSubmission(input: PlanInput) {
   const axes = dimensions(input)
+  const positive = promptMatrix(input.prompt)
+  const negative = promptMatrix(input.negative)
+  const models = submissionModels(input)
+  const count = imageQuantity(input.numImages)
+  const variants = axes.reduce(
+    (total, axis) => total * axis.length,
+    positive.count * negative.count
+  )
+  const images = variants * models.length * count
+  const error =
+    images > MAX_SUBMISSION_IMAGES
+      ? 'Request up to 1,000 images at once. Reduce the image count, models or combinations.'
+      : input.prompt?.trim() && positive.canBeBlank
+        ? 'One combination leaves the prompt empty. Add text or remove the empty option.'
+        : undefined
+  return { axes, positive, negative, models, count, variants, images, error }
+}
+
+export class SubmissionError extends Error {}
+
+export function expandSubmission(input: CreateImageRequest) {
+  const { axes, positive, negative, error } = inspectSubmission(input)
+  if (error) throw new SubmissionError(error)
+  if (positive.canBeBlank) throw new SubmissionError('Enter a prompt.')
+  const prompts = positive.expand()
+  const negatives = negative.expand()
+  if (prompts.length) axes.push(prompts.map((prompt) => ({ prompt })))
+  if (negatives.length) axes.push(negatives.map((negative) => ({ negative })))
   if (!axes.length) return []
   return axes.reduce<CreateImageRequest[]>(
     (rows, axis) =>
@@ -105,11 +133,9 @@ export function modelPlan(
 }
 
 export function summarizeSubmission(input: PlanInput) {
-  const axes = dimensions(input)
-  const models = submissionModels(input)
-  const count = imageQuantity(input.numImages)
-  const variants = axes.reduce((total, axis) => total * axis.length, 1)
-  const images = variants * models.length * count
+  const { axes, models, count, variants, images, error } =
+    inspectSubmission(input)
+  if (error) return { images: 0, error }
   if (!AppSettings.get('batchImageRequests') || images < 2) return { images }
   const samplers = axes.find((axis) => 'sampler' in axis[0]) ?? [
     { sampler: input.sampler }

@@ -221,37 +221,27 @@ export const hasPromptMatrix = (initPrompt = '') => {
   return false
 }
 
-export const promptMatrix = (initPrompt = '') => {
-  let newPromptsArray: Array<string> = []
-  const matchedMatrix = initPrompt.match(/\{.+?\}/g)
-
-  const parsePrompt = (matched = '') => {
-    const updatePrompts: Array<string> = []
-    let stripBrackets = matched.replace(/{/g, '').replace(/}/g, '')
-    const matchedWordArray = stripBrackets.split('|') || []
-
-    if (newPromptsArray.length === 0) {
-      matchedWordArray.forEach((word = '') => {
-        let string = initPrompt.replace(matched, word)
-        updatePrompts.push(string)
-      })
-    } else {
-      newPromptsArray.forEach((string = '') => {
-        matchedWordArray.forEach((word = '') => {
-          let newString = string.replace(matched, word)
-          updatePrompts.push(newString)
-        })
-      })
-    }
-
-    newPromptsArray = [...updatePrompts]
+// Keep alternatives separate until the complete submission passes its size check.
+export function promptMatrix(text = '') {
+  const parts: string[][] = []
+  let end = 0
+  for (const match of text.matchAll(/\{([^{}]+)\}/g)) {
+    parts.push([text.slice(end, match.index)], match[1].split('|'))
+    end = match.index + match[0].length
   }
-
-  matchedMatrix?.forEach((match) => {
-    parsePrompt(match)
-  })
-
-  return newPromptsArray
+  parts.push([text.slice(end)])
+  return {
+    count: parts.reduce((n, values) => n * values.length, 1),
+    canBeBlank: parts.every((values) => values.some((v) => !v.trim())),
+    expand: () =>
+      parts.length === 1
+        ? []
+        : parts.reduce(
+            (rows, values) =>
+              rows.flatMap((row) => values.map((value) => row + value)),
+            ['']
+          )
+  }
 }
 
 export const savePromptHistory = async (prompt: string = '') => {

@@ -172,7 +172,7 @@ const planPendingJobs = async (imageParams: CreateImageRequest) => {
 
 export const createPendingJobs = async (requests: CreateImageRequest[]) => {
   const rows = (await Promise.all(requests.map(planPendingJobs))).flat()
-  if (!rows.length) return []
+  if (!rows.length) throw new Error('No images to queue')
   const ids = await db.transaction(
     'rw',
     db.pending,

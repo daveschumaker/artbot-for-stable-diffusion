@@ -35,6 +35,7 @@ interface Props {
   totalKudosCost: number
   kudosPerImage: string
   batchDescription?: string
+  planError?: string
   showStylesDropdown?: boolean
 }
 
@@ -42,6 +43,7 @@ const ActionPanel = forwardRef<HTMLDivElement, Props>(
   (
     {
       batchDescription,
+      planError,
       disableSubmit = false,
       errors,
       resetInput,
@@ -144,6 +146,7 @@ const ActionPanel = forwardRef<HTMLDivElement, Props>(
                   onClick={handleSubmit}
                   disabled={
                     disableSubmit ||
+                    Boolean(planError) ||
                     pending ||
                     areThereCriticalErrors() ||
                     blockJobs
@@ -190,7 +193,7 @@ const ActionPanel = forwardRef<HTMLDivElement, Props>(
                 )}
                 {loggedIn && (
                   <Button
-                    disabled={!input.prompt}
+                    disabled={!input.prompt || Boolean(planError)}
                     onClick={() => setShowDryRun(true)}
                     size="square-small"
                   >
@@ -226,7 +229,14 @@ const ActionPanel = forwardRef<HTMLDivElement, Props>(
                     justifyContent: 'flex-end'
                   }}
                 >
-                  {batchDescription ? (
+                  {planError ? (
+                    <span
+                      role="alert"
+                      className="max-w-xs text-right text-error"
+                    >
+                      {planError}
+                    </span>
+                  ) : batchDescription ? (
                     <span className="max-w-xs text-right">
                       {batchDescription}
                     </span>
@@ -236,7 +246,7 @@ const ActionPanel = forwardRef<HTMLDivElement, Props>(
                     </>
                   )}
                 </div>
-                {loggedIn && (
+                {loggedIn && !planError && (
                   <>
                     <div
                       className="flex flex-row gap-2 text-xs"

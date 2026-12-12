@@ -428,8 +428,11 @@ const CreatePage = ({ className }: { className: string }) => {
     }
   }, [width, restoreStatus])
 
-  const { images: totalImagesRequested, description } =
-    summarizeSubmission(input)
+  const {
+    images: totalImagesRequested,
+    description,
+    error: planError
+  } = summarizeSubmission(input)
 
   const totalKudosCost = kudosCostV2({
     width: input.width,
@@ -515,6 +518,7 @@ const CreatePage = ({ className }: { className: string }) => {
               totalKudosCost={totalKudosCost}
               kudosPerImage={kudosPerImage}
               batchDescription={description}
+              planError={planError}
               showStylesDropdown
             />
 
@@ -574,6 +578,7 @@ const CreatePage = ({ className }: { className: string }) => {
                   handleSubmit={handleSubmit}
                   pending={pending}
                   batchDescription={description}
+                  planError={planError}
                   totalImagesRequested={totalImagesRequested}
                   loggedIn={loggedIn}
                   totalKudosCost={totalKudosCost}
@@ -596,6 +601,7 @@ const CreatePage = ({ className }: { className: string }) => {
           handleSubmit={handleSubmit}
           pending={pending}
           batchDescription={description}
+          planError={planError}
           totalImagesRequested={totalImagesRequested}
           loggedIn={loggedIn}
           totalKudosCost={totalKudosCost}

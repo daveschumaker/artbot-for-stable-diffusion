@@ -1,11 +1,12 @@
 import { createPendingJobs } from '../pendingUtils'
-import { expandSubmission } from '../submissionPlan'
+import { expandSubmission, SubmissionError } from '../submissionPlan'
 import type CreateImageRequest from 'app/_data-models/CreateImageRequest'
 
 export const createImageJob = async (
   newImageRequest: CreateImageRequest
 ): Promise<{
   status?: string
+  message?: string
   success: boolean
   pendingJobArray: CreateImageRequest[]
 }> => {
@@ -17,6 +18,11 @@ export const createImageJob = async (
 
     return { success: true, pendingJobArray }
   } catch (error) {
-    return { success: false, status: 'error', pendingJobArray: [] }
+    return {
+      success: false,
+      status: 'error',
+      message: error instanceof SubmissionError ? error.message : undefined,
+      pendingJobArray: []
+    }
   }
 }
