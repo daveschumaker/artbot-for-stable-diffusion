@@ -1,4 +1,5 @@
 import SpinnerV2 from 'app/_components/Spinner'
+import { usePendingCardPreview } from 'app/_modules/PendingPanel/usePendingCardPreview'
 import styles from './component.module.css'
 import { JobStatus } from '_types'
 import clsx from 'clsx'
@@ -15,6 +16,7 @@ export default function ImageThumbnail({
   serverHasJob: boolean
 }) {
   const { jobId } = jobDetails
+  const preview = usePendingCardPreview(jobDetails)
 
   return (
     <div className={styles.MobileImagesView}>
@@ -27,7 +29,12 @@ export default function ImageThumbnail({
             onClick={() => onImageClick(jobId)}
             style={{ cursor: 'pointer' }}
           >
-            <ImageSquare imageDetails={jobDetails} size={100} />
+            {preview && (
+              <ImageSquare
+                imageDetails={{ ...jobDetails, thumbnail: preview }}
+                size={100}
+              />
+            )}
           </div>
         )}
         {jobDetails.jobStatus === JobStatus.Waiting && (

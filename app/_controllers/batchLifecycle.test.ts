@@ -482,6 +482,42 @@ describe('batched image requests', () => {
         expect(horde.submissions).toHaveLength(1)
       }
     )
+    it.each([429, 403])(
+      'ignores a delayed %s after a replacement claims the row',
+      async (status) => {
+        await queue({ numImages: 3 })
+        const waiting = allCached()[0]
+        let release!: () => void
+        horde.fetch.mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              release = () =>
+                resolve(response(status, { message: 'old request rejected' }))
+            })
+        )
+        const sending = app.imageCache.sendJobToApi(waiting)
+        await waitFor(() => expect(release).toBeDefined())
+        const current = await app.dexie.pending.get(waiting.id)
+        await app.dexie.pending.update(waiting.id, {
+          requestedAt: current.requestedAt + 1
+        })
+        const siblingId = await app.dexie.pending.add({
+          ...waiting,
+          id: undefined,
+          jobId: 'sibling'
+        })
+        release()
+        await sending
+        expect(await app.dexie.pending.get(waiting.id)).toMatchObject({
+          requestedAt: current.requestedAt + 1,
+          jobStatus: JobStatus.Requested
+        })
+        expect((await app.dexie.pending.get(siblingId)).jobStatus).toBe(
+          JobStatus.Waiting
+        )
+      }
+    )
+
     it('backs off a failed DELETE and resumes cancellation after reload', async () => {
       await submitBatch(3)
       const row = app.cache.getPendingJob('horde-1')
@@ -883,6 +919,10 @@ describe('batched image requests', () => {
       horde.finish('horde-1', 1)
       await poll()
       const calls = horde.statusCalls
+      jest.resetModules()
+      app = load()
+      stubBrowserImageHelpers()
+      await app.cache.initLoadPendingJobsFromDb()
 
       horde.finish('horde-1', 1)
       clockOffset += 1000
@@ -1052,6 +1092,31 @@ describe('batched image requests', () => {
       await waitFor(async () => {
         expect(await app.dexie.pending.count()).toBe(3)
       })
+    })
+
+    it('rolls back the gallery write when its card fails and retries both together', async () => {
+      await submitBatch(2)
+      horde.finishAll('horde-1')
+      jest
+        .spyOn(app.dexie.pending, 'add')
+        .mockRejectedValueOnce(new DOMException('Full', 'QuotaExceededError'))
+      expect(await poll()).toEqual({ success: false })
+      expect(await savedImages()).toHaveLength(0)
+      expect(await app.dexie.pending.count()).toBe(1)
+      app.appStore.setStorageQuotaLimit(false)
+      await poll()
+      const cards = await app.dexie.pending.toArray()
+      expect(cards).toHaveLength(2)
+      for (const card of cards) {
+        expect(card.thumbnail).toBe('THUMBNAIL')
+        expect(card).not.toHaveProperty('base64String')
+        expect(card).not.toHaveProperty('source_image')
+      }
+      expect((await savedImages()).map((image) => image.base64String)).toEqual([
+        'STAMPED',
+        'STAMPED'
+      ])
+      expect(horde.submissions).toHaveLength(1)
     })
 
     it('keeps the request when storage is full, then saves it', async () => {

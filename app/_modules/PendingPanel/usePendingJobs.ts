@@ -1,6 +1,7 @@
 import { getAllPendingJobs } from 'app/_controllers/pendingJobsCache'
 import { useEffect, useState } from 'react'
 import { JobStatus } from '_types'
+import { batchRecoveryLabel } from 'app/_utils/batchRequests'
 
 function haveRelevantFieldsChanged(
   oldArray: any[],
@@ -12,7 +13,12 @@ function haveRelevantFieldsChanged(
   }
 
   for (let i = 0; i < oldArray.length; i++) {
-    for (let field of fields) {
+    if (
+      batchRecoveryLabel(oldArray[i]) !== batchRecoveryLabel(newArray[i]) ||
+      oldArray[i].batchSavedIds?.length !== newArray[i].batchSavedIds?.length
+    )
+      return true
+    for (const field of fields) {
       if (oldArray[i][field] !== newArray[i][field]) {
         return true
       }

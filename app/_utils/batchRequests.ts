@@ -12,6 +12,8 @@
 // The Horde rejects params.n above this ("21 is greater than the maximum of 20").
 export const MAX_IMAGES_PER_REQUEST = 20
 
+import { JobStatus } from '_types'
+
 interface MaybeBatch {
   batchSize?: unknown
 }
@@ -23,11 +25,12 @@ export const isBatchRequest = (job: MaybeBatch | null | undefined) =>
 
 export const batchRecoveryLabel = (
   job: MaybeBatch & {
+    jobStatus?: JobStatus
     batchCancelStatus?: unknown
     batchCancelRequested?: boolean
   }
 ) => {
-  if (!isBatchRequest(job)) return
+  if (!isBatchRequest(job) || job.jobStatus === JobStatus.Error) return
   if (job.batchCancelStatus) return 'Saving finished images…'
   if (job.batchCancelRequested) return 'Cancelling…'
 }

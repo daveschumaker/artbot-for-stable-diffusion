@@ -18,7 +18,7 @@ import {
 } from '_types'
 import {
   acknowledgeBatch,
-  requeueRejectedBatch,
+  rejectBatchSubmission,
   addCompletedJobToDexie,
   addImageToDexie,
   claimPendingJobForSubmission,
@@ -117,8 +117,23 @@ export const sendJobToApi = async (imageParams: CreateImageJob) => {
 }
 
 const submitJob = async (imageParams: CreateImageJob) => {
+  const library = db.name
+  let submission: Parameters<typeof rejectBatchSubmission>[1] | undefined
+  const rejectBatch = async (failure?: {
+    message: string
+    failSiblings: boolean
+  }) => {
+    if (!submission || library !== db.name) return
+    const affected = await rejectBatchSubmission(library, submission, failure)
+    if (db.name === library) {
+      await Promise.all(
+        (affected.length ? affected : [submission]).map((row) =>
+          refreshPendingJobFromDb(row.id, row.jobId)
+        )
+      )
+    }
+  }
   try {
-    const library = db.name
     const claimed = await claimPendingJobForSubmission(
       imageParams.id,
       imageParams.jobId
@@ -128,6 +143,7 @@ const submitJob = async (imageParams: CreateImageJob) => {
       await refreshPendingJobFromDb(imageParams.id, imageParams.jobId)
       return
     }
+    submission = claimed
     imageParams = claimed
     setPendingJob(imageParams)
 
@@ -139,8 +155,7 @@ const submitJob = async (imageParams: CreateImageJob) => {
     if (rateLimited || (!success && !jobId && !status)) {
       if (rateLimited) FETCH_INTERVAL_SEC += 1000
       if (isBatchRequest(imageParams)) {
-        await requeueRejectedBatch(imageParams.id)
-        await refreshPendingJobFromDb(imageParams.id, imageParams.jobId)
+        await rejectBatch()
       } else {
         imageParams.jobStatus = JobStatus.Waiting
         updatePendingJobV2(imageParams)
@@ -227,24 +242,28 @@ const submitJob = async (imageParams: CreateImageJob) => {
         message
       }
     } else {
-      updatePendingJobV2(
-        Object.assign({}, imageParams, {
-          jobStatus: JobStatus.Error,
-          errorMessage: message
-        })
-      )
-
       const skipSetErrorOnAll =
         status === 'UNKNOWN_ERROR' ||
         status === 'QUESTIONABLE_PROMPT_ERROR' ||
         status === 'INVALID_IMAGE_FROM_API'
-      if (imageParams.parentJobId && !skipSetErrorOnAll) {
-        await updateAllPendingJobs(imageParams.parentJobId, {
-          jobStatus: JobStatus.Error,
-          errorMessage: message
-        })
+      if (isBatchRequest(imageParams)) {
+        await rejectBatch({ message, failSiblings: !skipSetErrorOnAll })
+      } else {
+        updatePendingJobV2(
+          Object.assign({}, imageParams, {
+            jobStatus: JobStatus.Error,
+            errorMessage: message
+          })
+        )
 
-        failWaitingSiblingsInCache(imageParams.parentJobId, message)
+        if (imageParams.parentJobId && !skipSetErrorOnAll) {
+          await updateAllPendingJobs(imageParams.parentJobId, {
+            jobStatus: JobStatus.Error,
+            errorMessage: message
+          })
+
+          failWaitingSiblingsInCache(imageParams.parentJobId, message)
+        }
       }
 
       if (imageParams.source_image) {
@@ -271,22 +290,29 @@ const submitJob = async (imageParams: CreateImageJob) => {
       }
     }
   } catch (err) {
-    updatePendingJobV2(
-      Object.assign({}, imageParams, {
-        jobStatus: JobStatus.Error,
-        errorMessage: 'An unknown error occurred...'
+    if (isBatchRequest(imageParams)) {
+      await rejectBatch({
+        message: 'An unknown error occurred...',
+        failSiblings: true
       })
-    )
-
-    if (imageParams.parentJobId) {
-      await updateAllPendingJobs(imageParams.parentJobId, {
-        jobStatus: JobStatus.Error,
-        errorMessage: 'An unknown error occurred...'
-      })
-      failWaitingSiblingsInCache(
-        imageParams.parentJobId,
-        'An unknown error occurred...'
+    } else {
+      updatePendingJobV2(
+        Object.assign({}, imageParams, {
+          jobStatus: JobStatus.Error,
+          errorMessage: 'An unknown error occurred...'
+        })
       )
+
+      if (imageParams.parentJobId) {
+        await updateAllPendingJobs(imageParams.parentJobId, {
+          jobStatus: JobStatus.Error,
+          errorMessage: 'An unknown error occurred...'
+        })
+        failWaitingSiblingsInCache(
+          imageParams.parentJobId,
+          'An unknown error occurred...'
+        )
+      }
     }
 
     console.log(`Error: Unable to send job to API`)

@@ -35,12 +35,12 @@ import { clientHeader, getApiHostServer } from './appUtils'
 import { initBlob } from './blobUtils'
 import { isBatchRequest, requestedImageCount } from './batchRequests'
 import {
-  addCompletedJobToDexie,
-  addDonePendingImage,
+  saveBatchImageAndCard,
   fetchCompletedJobsById,
   getImageDetails,
   getPendingJobById,
   prepareBatchCancellation,
+  reserveBatchStatusFetch,
   retryFailedBatch,
   updatePendingJobInDexie
 } from './db'
@@ -82,7 +82,6 @@ export const IMAGE_DOWNLOAD_RETRY_MS = 2 * 60 * 1000
 // A new request can briefly 404 before the Horde has registered it.
 const NOT_FOUND_GRACE_MS = 60 * 1000
 
-const lastStatusFetch = new Map<string, number>()
 const downloadFailures = new Map<string, number>()
 let statusCooldownUntil = 0
 
@@ -93,6 +92,7 @@ const REQUEST_ONLY_FIELDS = [
   'batchSavedIds',
   'batchFailures',
   'batchKudosAssigned',
+  'batchStatusFetchedAt',
   'batchCancelStatus',
   'batchCancelRequested',
   'batchCancelRetryAt',
@@ -221,9 +221,10 @@ const saveImage = async ({
     timestamp: Date.now()
   }
 
-  await addCompletedJobToDexie(row)
+  const card = await saveBatchImageAndCard(row)
   getImageDetails.delete(gen.id)
-  return row
+  setPendingJob(card)
+  return card
 }
 
 const finishRequest = async (job: any, requested: number) => {
@@ -323,7 +324,7 @@ const collectImages = async (
     if (stored.has(gen.id)) {
       // Saved by another tab. Show its card here too, once.
       saved.add(gen.id)
-      await showOnPendingPage(stored.get(gen.id))
+      setPendingJob(await saveBatchImageAndCard(stored.get(gen.id)))
       continue
     }
 
@@ -371,7 +372,6 @@ const collectImages = async (
 
     saved.add(gen.id)
     newImages.push(row)
-    await showOnPendingPage(row)
   }
 
   job = {
@@ -425,20 +425,6 @@ const collectImages = async (
     success: true,
     jobId: job.jobId,
     newImage: newImages.length > 0
-  }
-}
-
-const showOnPendingPage = async (row: any) => {
-  const image = { ...row }
-  delete image.id
-  try {
-    const stored = await addDonePendingImage({
-      ...image,
-      jobStatus: JobStatus.Done
-    })
-    setPendingJob(stored)
-  } catch (err) {
-    // The image is in the library either way.
   }
 }
 
@@ -541,35 +527,43 @@ const applyBatchCheck = async (
   }
 
   const waitTime = Number(check.wait_time) || 0
-  if (!job.initWaitTime || waitTime > job.initWaitTime) {
-    job.initWaitTime = waitTime
+  const processing = Number(check.processing) || 0
+  const waiting = Number(check.waiting) || 0
+  const progress = {
+    initWaitTime: Math.max(job.initWaitTime || 0, waitTime),
+    wait_time: waitTime,
+    queue_position: check.queue_position,
+    is_possible: check.is_possible,
+    batchFinished: Number(check.finished) || 0,
+    batchProcessing: processing,
+    batchWaiting: waiting,
+    jobStatus: processing
+      ? JobStatus.Processing
+      : waiting
+        ? JobStatus.Queued
+        : job.jobStatus
   }
-  job.wait_time = waitTime
-  job.queue_position = check.queue_position
-  job.is_possible = check.is_possible
-  job.batchFinished = Number(check.finished) || 0
-  job.batchProcessing = Number(check.processing) || 0
-  job.batchWaiting = Number(check.waiting) || 0
-
-  if (job.batchProcessing > 0) {
-    job.jobStatus = JobStatus.Processing
-  } else if (job.batchWaiting > 0) {
-    job.jobStatus = JobStatus.Queued
+  if (Object.entries(progress).some(([key, value]) => job[key] !== value)) {
+    await updatePendingJobInDexie(job.id, progress)
+    Object.assign(job, progress)
+    setPendingJob(job)
   }
-  await updatePendingJobV2(job)
 
   const accounted = savedIds(job).length + failures(job).length
   const finishedNow = check.done === true || check.faulted === true
-  const hasNewImages = job.batchFinished > accounted
-  const sinceLastFetch = Date.now() - (lastStatusFetch.get(requestId) ?? 0)
-
-  if (!finishedNow && !hasNewImages) return { newImage: false }
-  if (sinceLastFetch < STATUS_MIN_INTERVAL_MS) return { newImage: false }
-  if (!finishedNow && sinceLastFetch < PARTIAL_STATUS_INTERVAL_MS) {
+  const interval = finishedNow
+    ? STATUS_MIN_INTERVAL_MS
+    : PARTIAL_STATUS_INTERVAL_MS
+  if (
+    (!finishedNow && job.batchFinished <= accounted) ||
+    Date.now() < statusCooldownUntil ||
+    Date.now() - (job.batchStatusFetchedAt ?? 0) < interval
+  )
     return { newImage: false }
-  }
-
-  lastStatusFetch.set(requestId, Date.now())
+  const started = await reserveBatchStatusFetch(job.id, requestId, interval)
+  if (started === undefined) return { newImage: false }
+  job.batchStatusFetchedAt = started
+  setPendingJob(job)
   const status = await fetchStatus(requestId)
   if (!status.ok) {
     if (status.status === 'NOT_FOUND') return handleNotFound(latest(job))

@@ -556,13 +556,44 @@ export const prepareBatchCancellation = (id: number) =>
     return row
   })
 
-export const requeueRejectedBatch = (id: number) =>
-  db.transaction('rw', db.pending, async () => {
-    const row = await db.pending.get(id)
-    if (row?.jobStatus !== JobStatus.Requested) return
-    if (row.batchCancelRequested) await db.pending.delete(id)
-    else await db.pending.update(id, { jobStatus: JobStatus.Waiting })
+/** Only the submitting claim may reject itself or its waiting siblings. */
+export const rejectBatchSubmission = async (
+  library: string,
+  claim: BatchClaim,
+  failure?: { message: string; failSiblings: boolean }
+) => {
+  if (db.name !== library) return []
+  return db.transaction('rw', db.pending, async () => {
+    const row = await db.pending.get(claim.id)
+    if (
+      row?.jobId !== claim.jobId ||
+      row.requestedAt !== claim.requestedAt ||
+      row.jobStatus !== JobStatus.Requested
+    )
+      return []
+    const affected = [{ id: row.id, jobId: row.jobId }]
+    if (row.batchCancelRequested) await db.pending.delete(row.id)
+    else if (!failure)
+      await db.pending.update(row.id, { jobStatus: JobStatus.Waiting })
+    else
+      await db.pending.update(row.id, {
+        jobStatus: JobStatus.Error,
+        errorMessage: failure.message
+      })
+    if (failure?.failSiblings && row.parentJobId && !row.batchCancelRequested) {
+      await db.pending
+        .where('jobStatus')
+        .equals(JobStatus.Waiting)
+        .filter((job) => job.parentJobId === row.parentJobId)
+        .modify((job) => {
+          affected.push({ id: job.id, jobId: job.jobId })
+          job.jobStatus = JobStatus.Error
+          job.errorMessage = failure.message
+        })
+    }
+    return affected
   })
+}
 
 export const retryFailedBatch = (id: number, jobId: string) =>
   db.transaction('rw', db.pending, async () => {
@@ -583,6 +614,7 @@ const acknowledgedRow = (row: any, jobId: string) => ({
   ...row,
   jobId,
   timestamp: Date.now(),
+  batchStatusFetchedAt: undefined,
   jobStatus: JobStatus.Queued
 })
 
@@ -664,19 +696,74 @@ export const addPendingJobToDexie = async (jobDetails: CreateImageRequest) => {
   }
 }
 
-/**
- * Adds a finished image from a batched request to the pending table, so the
- * pending page shows one card per image as it does for single requests.
- * Returns the stored row: the existing one if another tab added it first.
- */
-export const addDonePendingImage = async (row: Record<string, any>) =>
+/** Commit the full gallery image and its lightweight Pending card together. */
+export const saveBatchImageAndCard = (image: Record<string, any>) =>
+  db.transaction('rw', db.completed, db.pending, async () => {
+    const existing = await db.completed
+      .where('jobId')
+      .equals(image.jobId)
+      .first()
+    if (!existing) await db.completed.put(image)
+    const card = await db.pending.where('jobId').equals(image.jobId).first()
+    if (card) return card
+    const {
+      jobId,
+      hordeRequestId,
+      parentJobId,
+      thumbnail,
+      timestamp,
+      prompt,
+      models,
+      steps,
+      sampler,
+      width,
+      height,
+      favorited,
+      upscaled,
+      shareImagesExternally,
+      userRating
+    } = existing ?? image
+    const details = {
+      jobId,
+      hordeRequestId,
+      parentJobId,
+      thumbnail,
+      timestamp,
+      prompt,
+      models,
+      steps,
+      sampler,
+      width,
+      height,
+      favorited,
+      upscaled,
+      shareImagesExternally,
+      userRating,
+      jobStatus: JobStatus.Done
+    }
+    const id = await db.pending.add(details)
+    return { ...details, id }
+  })
+
+export const reserveBatchStatusFetch = (
+  id: number,
+  jobId: string,
+  interval: number
+) =>
   db.transaction('rw', db.pending, async () => {
-    const existing = await db.pending.where('jobId').equals(row.jobId).first()
-    if (existing) return existing
-    const copy = { ...row }
-    delete copy.id
-    const id = await db.pending.add(copy)
-    return { ...copy, id }
+    const row = await db.pending.get(id)
+    const now = Date.now()
+    if (
+      row?.jobId !== jobId ||
+      row.batchCancelRequested ||
+      row.batchCancelStatus ||
+      (row.jobStatus !== JobStatus.Processing &&
+        row.jobStatus !== JobStatus.Queued) ||
+      now - (row.batchStatusFetchedAt ?? 0) < interval
+    )
+      return
+    await db.pending.update(id, { batchStatusFetchedAt: now })
+    return now
   })
 
 export const updatePendingJobInDexie = async (

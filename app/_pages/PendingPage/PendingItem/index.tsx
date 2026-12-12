@@ -15,6 +15,7 @@ import { useStore } from 'statery'
 import { modelStore } from 'app/_store/modelStore'
 import { MODEL_LIMITED_BY_WORKERS, RATE_IMAGE_CUTOFF_SEC } from '_constants'
 import DisplayRawData from 'app/_components/DisplayRawData'
+import { getImageDetails } from 'app/_utils/db'
 import { copyEditPrompt } from 'app/_controllers/imageDetailsCommon'
 import {
   deletePendingJob,
@@ -96,8 +97,13 @@ const PendingItem = memo(
       handleCloseClick(jobId)
     }
 
-    const handleCopyPromptClick = (imageDetails: any) => {
-      copyEditPrompt(imageDetails)
+    const handleCopyPromptClick = async (imageDetails: any) => {
+      const source =
+        imageDetails.jobStatus === JobStatus.Done && imageDetails.hordeRequestId
+          ? await getImageDetails(imageDetails.jobId)
+          : imageDetails
+      if (!source) return
+      copyEditPrompt(source)
       router.push(`/create?edit=true`)
     }
 
