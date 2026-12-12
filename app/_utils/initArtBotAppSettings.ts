@@ -94,7 +94,6 @@ const appLastActive = async () => {
       try {
         await deleteDoneFromPending()
         await deleteQueuedFromPending()
-        await deleteInvalidPendingJobs()
         deletePendingJobs(JobStatus.Done)
       } catch (err) {
         console.log(`An error occurred while clearing out stale pending items.`)

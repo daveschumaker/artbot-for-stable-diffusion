@@ -367,6 +367,25 @@ describe('pending jobs', () => {
     expect(await remainingPendingStatuses()).toEqual([JobStatus.Processing])
   })
 
+  it('checks a populated queue without reading valid card bodies', async () => {
+    await seedPending(Array(40).fill(JobStatus.Done))
+    const read = jest.fn((row) => row)
+    db.pending.hook('reading', read)
+    try {
+      await deleteInvalidPendingJobs()
+      expect(read).not.toHaveBeenCalled()
+      await db.pending.bulkAdd([
+        { jobId: 'empty', jobStatus: '' },
+        { jobId: 'missing' }
+      ])
+      await deleteInvalidPendingJobs()
+      expect(await pendingCount()).toBe(40)
+      expect(read.mock.calls.every(([row]) => !row.jobStatus)).toBe(true)
+    } finally {
+      db.pending.hook('reading').unsubscribe(read)
+    }
+  })
+
   it('deletes jobs that have no status', async () => {
     await seedPending([undefined, JobStatus.Queued])
     await deleteInvalidPendingJobs()

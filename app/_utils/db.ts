@@ -195,13 +195,7 @@ export const _allCompletedJobs = async () => {
 }
 
 export const deleteDoneFromPending = async () => {
-  const pendingJobs = (await allPendingJobs()) || []
-  const done = pendingJobs.filter((job: { jobStatus: JobStatus }) => {
-    return job.jobStatus === JobStatus.Done
-  })
-
-  const ids = done.map((job: any) => job.id)
-  await db.pending.bulkDelete(ids)
+  await db.pending.where('jobStatus').equals(JobStatus.Done).delete()
 }
 
 export const deleteQueuedFromPending = async () => {
@@ -218,13 +212,28 @@ export const deleteQueuedFromPending = async () => {
 }
 
 export const deleteInvalidPendingJobs = async () => {
-  const pendingJobs = (await allPendingJobs()) || []
-  const done = pendingJobs.filter((job: { jobStatus: JobStatus }) => {
-    return typeof job.jobStatus === 'undefined' || !job.jobStatus
+  // Missing and empty statuses do not appear above '' in the status index.
+  // Avoid decoding thumbnails and source images for an already healthy queue.
+  const library = db
+  await library.transaction('rw', library.pending, async () => {
+    const table = library.pending
+    const [total, valid] = await Promise.all([
+      table.count(),
+      table.where('jobStatus').above('').count()
+    ])
+    if (total === valid) return
+    const [ids, indexed]: [number[], number[]] = await Promise.all([
+      table.toCollection().primaryKeys(),
+      table.where('jobStatus').above('').primaryKeys()
+    ])
+    const good = new Set(indexed)
+    const candidates = await table.bulkGet(ids.filter((id) => !good.has(id)))
+    await table.bulkDelete(
+      candidates
+        .filter((row: CreateImageRequest) => !row.jobStatus)
+        .map((row: CreateImageRequest) => row.id)
+    )
   })
-
-  const ids = done.map((job: any) => job.id)
-  await db.pending.bulkDelete(ids)
 }
 
 export const bulkDeleteImages = async (images: Array<string>) => {
