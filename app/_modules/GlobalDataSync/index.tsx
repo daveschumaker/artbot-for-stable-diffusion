@@ -8,6 +8,7 @@ import fetchMyWorkers from 'app/_api/fetchMyWorkers'
 import { fetchUserDetailsV2 } from 'app/_api/fetchUserDetailsV2'
 import { hordePerformanceQuery } from 'app/_api/horde/performance'
 import AppSettings from 'app/_data-models/AppSettings'
+import { useBackgroundReady } from 'app/_providers/DraftStartup'
 import { useIsAppActive } from 'app/_hooks/useIsAppActive'
 import { userInfoStore } from 'app/_store/userStore'
 
@@ -22,6 +23,7 @@ const REFRESH_MS = 60 * 1000
  */
 export default function GlobalDataSync() {
   const active = useIsAppActive()
+  const enabled = useBackgroundReady()
   const { loggedIn, worker_ids } = useStore(userInfoStore)
   const workerIds = worker_ids ?? []
 
@@ -31,9 +33,9 @@ export default function GlobalDataSync() {
     refetchIntervalInBackground: true
   } as const
 
-  useQuery({ ...availableModelsQuery, ...refresh })
-  useQuery({ ...modelDetailsQuery, ...refresh })
-  useQuery({ ...hordePerformanceQuery, ...refresh })
+  useQuery({ ...availableModelsQuery, ...refresh, enabled })
+  useQuery({ ...modelDetailsQuery, ...refresh, enabled })
+  useQuery({ ...hordePerformanceQuery, ...refresh, enabled })
 
   // These two drive refreshes of keyed queries that other code also uses.
   // Reading the API key when each refresh runs means a login or logout

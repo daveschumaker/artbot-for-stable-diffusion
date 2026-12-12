@@ -12,6 +12,7 @@ import {
 } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 
+import { useDraftRestored } from 'app/_providers/DraftStartup'
 import { LibraryContent } from 'app/_providers/LibraryRecovery'
 import PageTitle from 'app/_components/PageTitle'
 import { loadEditPrompt, SourceProcessing } from 'app/_utils/promptUtils'
@@ -100,6 +101,10 @@ const CreatePage = ({ className }: { className: string }) => {
   // Keep the prompt interactive while React mounts the rest of the controls.
   // Only the first load is deferred. Switching panels keeps their state.
   const showOptions = useDeferredValue(pageLoaded)
+  const draftRestored = useDraftRestored()
+  useEffect(() => {
+    if (pageLoaded) draftRestored()
+  }, [pageLoaded, draftRestored])
   const { width } = useWindowSize()
   const { loggedIn } = useStore(userInfoStore)
   const [restoreStatus, setRestoreStatus] = useState<

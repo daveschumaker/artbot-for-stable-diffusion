@@ -3,24 +3,17 @@ import { useModal } from '@ebay/nice-modal-react'
 import { IconDevicesPc } from '@tabler/icons-react'
 import { Button } from 'app/_components/Button'
 import Modal from 'app/_componentsV2/Modal'
-import SelectTargetWorker from './SelectTargetWorker'
+import dynamic from 'next/dynamic'
 import { useEffect } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
-import { imageWorkersQuery } from 'app/_api/horde/workers'
 import { setForceSelectedWorker } from 'app/_store/appStore'
+
+const SelectTargetWorker = dynamic(() => import('./SelectTargetWorker'), {
+  loading: () => <div role="status">Loading worker picker…</div>
+})
 
 export default function TargetWorker() {
   const targetWorkerModal = useModal(Modal)
-  const queryClient = useQueryClient()
-
   const ready = useLibraryReady()
-  useEffect(() => {
-    if (!ready) return
-    // Load the worker list early, so the picker opens with it ready.
-    // A failure here is fine: the picker loads the list again when opened.
-    queryClient.query(imageWorkersQuery).catch(() => {})
-  }, [queryClient, ready])
-
   useEffect(() => {
     if (!ready) return
     const worker = sessionStorage.getItem('forceSelectedWorker')
@@ -34,6 +27,7 @@ export default function TargetWorker() {
     <>
       <div style={{ paddingTop: '8px', position: 'relative' }}>
         <Button
+          aria-label="Target specific worker"
           onClick={() => {
             targetWorkerModal.show({
               buttons: (
