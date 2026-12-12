@@ -10,16 +10,20 @@ import { JobStatus } from '_types'
 import { SourceProcessing } from './promptUtils'
 import {
   deletePendingJobs,
+  setPendingJob,
   refreshPendingJobFromDb
 } from 'app/_controllers/pendingJobsCache'
 import { isBatchRequest } from './batchRequests'
 import {
-  acknowledgementKey,
-  readAcknowledgement,
+  batchAcknowledgements,
   rememberAcknowledgement,
   forgetAcknowledgement
 } from './batchAcknowledgements'
 import CreateImageRequest from 'app/_data-models/CreateImageRequest'
+import {
+  activeBatchSubmissions,
+  submissionLockName
+} from './batchSubmissionOwner'
 
 interface ThumbnailProgress {
   total: number
@@ -472,20 +476,24 @@ export const failStaleRequestedJobs = async (
   isSubmitting: (id: number) => boolean = () => false
 ) => {
   const cutoff = Date.now() - STALE_CLAIM_MS
-  const committed: string[] = []
+  const owners = await activeBatchSubmissions()
+  const committed: { key: string; row: any }[] = []
   const count = await db.transaction('rw', db.pending, async () => {
+    for (const { key, claim, hordeId } of batchAcknowledgements(db.name)) {
+      const row = await attachAcceptedBatch(claim, hordeId)
+      committed.push({ key, row })
+    }
     const claims = await db.pending
       .where('jobStatus')
       .equals(JobStatus.Requested)
       .toArray()
     let changed = 0
     for (const job of claims) {
-      const key = acknowledgementKey(db.name, job)
-      const hordeId = isBatchRequest(job) && readAcknowledgement(key)
-      if (hordeId) {
-        await db.pending.put(acknowledgedRow(job, hordeId))
-        committed.push(key)
-      } else if ((job.requestedAt ?? 0) < cutoff && !isSubmitting(job.id)) {
+      if (
+        (job.requestedAt ?? 0) < cutoff &&
+        !isSubmitting(job.id) &&
+        !owners.has(submissionLockName(db.name, job))
+      ) {
         await db.pending.update(job.id, {
           jobStatus: JobStatus.Error,
           errorMessage:
@@ -498,8 +506,11 @@ export const failStaleRequestedJobs = async (
     }
     return changed
   })
-  committed.forEach(forgetAcknowledgement)
-  return count
+  for (const { key, row } of committed) {
+    forgetAcknowledgement(key)
+    setPendingJob(row)
+  }
+  return count + committed.length
 }
 
 /** One pending row by table id. Unlike allPendingJobs, errors aren't hidden. */
@@ -575,29 +586,47 @@ const acknowledgedRow = (row: any, jobId: string) => ({
   jobStatus: JobStatus.Queued
 })
 
-export const acknowledgeBatch = async (
-  library: string,
-  claim: { id: number; jobId: string; requestedAt?: number },
-  jobId: string
-) => {
-  const key = acknowledgementKey(library, claim)
-  rememberAcknowledgement(key, jobId)
-  if (library !== db.name) return
-  const result = await db.transaction('rw', db.pending, async () => {
-    const row = await db.pending.get(claim.id)
-    if (row?.jobId === jobId) return row
-    if (
-      !row ||
-      row.jobId !== claim.jobId ||
-      row.requestedAt !== claim.requestedAt
-    )
-      return
+type BatchClaim = Parameters<typeof rememberAcknowledgement>[1]
+
+// Called inside a pending-table write transaction. Never replace a newer claim.
+// An accepted request whose claim was removed or superseded gets its own row:
+// cancel that request and collect its already-finished images via normal polling.
+const attachAcceptedBatch = async (claim: BatchClaim, jobId: string) => {
+  const existing = await db.pending.where('jobId').equals(jobId).first()
+  if (existing) return existing
+  const row = await db.pending.get(claim.id)
+  if (row?.jobId === claim.jobId && row.requestedAt === claim.requestedAt) {
     const acknowledged = acknowledgedRow(row, jobId)
     await db.pending.put(acknowledged)
     return acknowledged
-  })
+  }
+  const recovered = {
+    models: [],
+    prompt: '',
+    ...claim,
+    jobId,
+    timestamp: Date.now(),
+    batchCancelRequested: true,
+    jobStatus: JobStatus.Queued
+  }
+  const detached: Record<string, any> = { ...recovered }
+  delete detached.id
+  const id = await db.pending.add(detached)
+  return { ...detached, id }
+}
+
+export const acknowledgeBatch = async (
+  library: string,
+  claim: BatchClaim,
+  jobId: string
+) => {
+  const key = rememberAcknowledgement(library, claim, jobId)
+  if (library !== db.name) return
+  const row = await db.transaction('rw', db.pending, () =>
+    attachAcceptedBatch(claim, jobId)
+  )
   forgetAcknowledgement(key)
-  return result
+  return row
 }
 
 export const addCompletedJobToDexie = async (imageDetails = {}) => {

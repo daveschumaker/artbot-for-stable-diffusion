@@ -427,6 +427,61 @@ describe('batched image requests', () => {
   })
 
   describe('saving images', () => {
+    it.each(['cancel', 'retry', 'removed', 'superseded'])(
+      'preserves accepted work after a slow POST (%s)',
+      async (action) => {
+        await queue({ numImages: 3 })
+        const fetch = horde.fetch.getMockImplementation()!
+        let release!: () => void
+        const gate = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        horde.fetch.mockImplementationOnce(async (...args) => {
+          const result = await fetch(...args)
+          await gate
+          return result
+        })
+        const sending = submitAll()
+        let id!: number
+        try {
+          await waitFor(() => expect(horde.submissions).toHaveLength(1))
+          advance(125000)
+          await app.cache.initLoadPendingJobsFromDb()
+          const row = allCached()[0]
+          id = row.id
+          expect(row.jobStatus).toBe(JobStatus.Requested)
+          horde.finish('horde-1', 1)
+          if (action === 'cancel') await app.batchJobs.cancelPendingJob(row)
+          if (action === 'retry')
+            await app.batchJobs.retryBatchJob({
+              ...row,
+              jobStatus: JobStatus.Error
+            })
+          // Simulate a tab running an older client removing or replacing its stale claim.
+          if (action === 'removed') await app.dexie.pending.delete(id)
+          if (action === 'superseded')
+            await app.dexie.pending.update(id, {
+              jobId: 'replacement',
+              jobStatus: JobStatus.Queued
+            })
+        } finally {
+          release()
+          await sending
+        }
+        if (action === 'retry') {
+          horde.finishAll('horde-1')
+          await poll()
+          expect(await savedImages()).toHaveLength(3)
+          expect(horde.deletes).toEqual([])
+        } else {
+          expect(horde.deletes).toEqual(['horde-1'])
+          expect(await savedImages()).toHaveLength(1)
+        }
+        if (action === 'superseded')
+          expect((await app.dexie.pending.get(id)).jobId).toBe('replacement')
+        expect(horde.submissions).toHaveLength(1)
+      }
+    )
     it('backs off a failed DELETE and resumes cancellation after reload', async () => {
       await submitBatch(3)
       const row = app.cache.getPendingJob('horde-1')
@@ -481,6 +536,35 @@ describe('batched image requests', () => {
         expect(horde.submissions).toHaveLength(1)
       }
     )
+
+    it('recovers a stored acceptance receipt after the claim is removed and the tab reloads', async () => {
+      await queue({ numImages: 3 })
+      const claim = allCached()[0]
+      const put = app.dexie.pending.put.bind(app.dexie.pending)
+      const write = jest
+        .spyOn(app.dexie.pending, 'put')
+        .mockImplementation((...args: any[]) => {
+          if (args[0].jobId === 'horde-1')
+            throw new DOMException('Storage full', 'QuotaExceededError')
+          return put(...args)
+        })
+      await submitAll()
+      write.mockRestore()
+      await app.dexie.pending.delete(claim.id)
+      horde.finish('horde-1', 1)
+      jest.resetModules()
+      app = load()
+      stubBrowserImageHelpers()
+      await app.cache.initLoadPendingJobsFromDb()
+      expect(app.cache.getPendingJob('horde-1')).toMatchObject({
+        batchSize: 3,
+        batchCancelRequested: true
+      })
+      await poll()
+      expect(await savedImages()).toHaveLength(1)
+      expect(horde.deletes).toEqual(['horde-1'])
+      expect(horde.submissions).toHaveLength(1)
+    })
 
     it('resumes the polling pass after a backup takes the write lock', async () => {
       await submitBatch(3)

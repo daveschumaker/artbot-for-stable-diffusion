@@ -41,6 +41,7 @@ import {
 import { initBlob } from './blobUtils'
 import { promptMetadataText, withPromptMetadata } from './promptMetadata'
 import { isBatchRequest } from './batchRequests'
+import { submissionLockName, withBatchSubmission } from './batchSubmissionOwner'
 import { checkBatchJob } from './batchJobs'
 
 // Dynamically change fetch interval
@@ -103,6 +104,12 @@ export const sendJobToApi = async (imageParams: CreateImageJob) => {
 
   submittingJobIds.add(imageParams.id)
   try {
+    if (isBatchRequest(imageParams)) {
+      return await withBatchSubmission(
+        submissionLockName(db.name, imageParams),
+        () => submitJob(imageParams)
+      )
+    }
     return await submitJob(imageParams)
   } finally {
     submittingJobIds.delete(imageParams.id)
@@ -150,7 +157,9 @@ const submitJob = async (imageParams: CreateImageJob) => {
         try {
           const job = await acknowledgeBatch(library, claimed, jobId)
           if (job) {
-            updatePendingJobId(imageParams.jobId, jobId)
+            if (job.id === claimed.id)
+              updatePendingJobId(imageParams.jobId, jobId)
+            else await refreshPendingJobFromDb(claimed.id, claimed.jobId)
             setPendingJob(job)
             await checkBatchJob(job)
           }

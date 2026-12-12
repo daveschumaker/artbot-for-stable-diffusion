@@ -21,6 +21,17 @@ export const isBatchRequest = (job: MaybeBatch | null | undefined) =>
   Number.isFinite(job.batchSize) &&
   job.batchSize >= 1
 
+export const batchRecoveryLabel = (
+  job: MaybeBatch & {
+    batchCancelStatus?: unknown
+    batchCancelRequested?: boolean
+  }
+) => {
+  if (!isBatchRequest(job)) return
+  if (job.batchCancelStatus) return 'Saving finished images…'
+  if (job.batchCancelRequested) return 'Cancelling…'
+}
+
 /** The `n` to send for a pending row. Anything that isn't a batch row is 1. */
 export const requestedImageCount = (job: MaybeBatch | null | undefined) => {
   if (!isBatchRequest(job)) return 1
