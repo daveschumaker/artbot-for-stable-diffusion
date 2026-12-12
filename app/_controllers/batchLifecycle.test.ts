@@ -295,6 +295,74 @@ describe('batched image requests', () => {
       }
     )
 
+    it('quotes actual chunk sizes across steps without enqueueing or counting costs twice', async () => {
+      const { quoteSubmission } = require('app/_api/quoteSubmission')
+      const { estimateSubmission } = require('app/_utils/submissionPlan')
+      const DefaultInput =
+        require('app/_data-models/DefaultPromptInput').default
+      const input = new DefaultInput({
+        prompt: '{red|green} fox',
+        models: ['Deliberate'],
+        numImages: 45,
+        useMultiSteps: true,
+        multiSteps: '10,20'
+      })
+      const calls: number[][] = []
+      horde.fetch.mockImplementation(async (_url, options) => {
+        const { dry_run, params } = JSON.parse(options.body)
+        expect(dry_run).toBe(true)
+        calls.push([params.n, params.steps])
+        return response(200, { kudos: params.steps * params.n + 1 })
+      })
+      const signal = new AbortController().signal
+      await expect(quoteSubmission(input, signal)).resolves.toEqual({
+        images: 180,
+        total: 2712
+      })
+      expect(calls).toEqual([
+        [20, 10],
+        [5, 10],
+        [20, 20],
+        [5, 20]
+      ])
+      expect(await app.dexie.pending.count()).toBe(0)
+      const batched = estimateSubmission(input)
+      app.AppSettings.set('batchImageRequests', false)
+      expect(estimateSubmission(input) - batched).toBe(180 - 12)
+      calls.length = 0
+      await expect(quoteSubmission(input, signal)).resolves.toEqual({
+        images: 180,
+        total: 2880
+      })
+      expect(calls).toEqual([
+        [1, 10],
+        [1, 20]
+      ])
+    })
+
+    it('does not start a large quote fan-out or return partial prices', async () => {
+      const { quoteSubmission } = require('app/_api/quoteSubmission')
+      const DefaultInput =
+        require('app/_data-models/DefaultPromptInput').default
+      const input = new DefaultInput({
+        prompt: 'test',
+        useMultiSteps: true,
+        multiSteps: '1,2,3,4,5,6,7,8,9,10,11'
+      })
+      const signal = new AbortController().signal
+      expect((await quoteSubmission(input, signal)).error).toMatch(
+        /10 distinct/
+      )
+      expect(horde.fetch).not.toHaveBeenCalled()
+      horde.fetch
+        .mockResolvedValueOnce(response(200, { kudos: 3 }))
+        .mockResolvedValueOnce(response(429))
+      await expect(
+        quoteSubmission({ ...input, multiSteps: '10,20' }, signal)
+      ).rejects.toThrow()
+      expect(await app.dexie.pending.count()).toBe(0)
+    })
+
     it('previews chunk sizes and explains random selections', () => {
       const { summarizeSubmission } = require('app/_utils/submissionPlan')
       const input = { numImages: 45, models: ['Deliberate'] }

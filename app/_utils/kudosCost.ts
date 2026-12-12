@@ -6,7 +6,7 @@
 // https://github.com/db0/AI-Horde/blob/main/horde/classes/stable/waiting_prompt.py#L204
 
 import { Common } from '_types'
-import AppSettings from 'app/_data-models/AppSettings'
+import type { SettingsValues } from 'app/_data-models/settingsSchema'
 
 interface IKudosCostParams {
   width: number
@@ -18,6 +18,8 @@ interface IKudosCostParams {
   postProcessors: string[]
   usesControlNet: boolean
   numImages: number
+  requests: number
+  preferences: SettingsValues
 }
 
 export const kudosCostV2 = ({
@@ -29,7 +31,9 @@ export const kudosCostV2 = ({
   denoisingStrength,
   postProcessors,
   usesControlNet,
-  numImages
+  numImages,
+  requests,
+  preferences
 }: IKudosCostParams) => {
   const result =
     Math.pow(height * width - 64 * 64, 1.75) /
@@ -53,18 +57,18 @@ export const kudosCostV2 = ({
       : 1
   kudos *= postProcessors.includes('CodeFormers') ? 1.3 : 1
   kudos *= postProcessors.includes('strip_background') ? 1.2 : 1
-  kudos += AppSettings.get('shareImagesExternally') === true ? 1 : 3
-  kudos += AppSettings.get('slow_workers') === false ? 1.2 : 1
+  // ImageParamsForApi currently sends shared: false for all submissions.
+  kudos += 3
+  kudos += preferences.slow_workers ? 1 : 1.2
   kudos *= numImages
 
-  const useBlocklist = AppSettings.get('blockedWorkers')
-  if (useBlocklist) {
+  if (preferences.useBlockedWorkers && preferences.blockedWorkers.length) {
     kudos *= 1.1
   }
 
-  // ArtBot kudos tax (1 x n image requests)
+  // Estimate the fixed request overhead once per POST, including split batches.
   // https://discord.com/channels/781145214752129095/1020707945694101564/1106152512781828146
-  kudos += numImages
+  kudos += requests
 
   return Math.round(kudos)
 }

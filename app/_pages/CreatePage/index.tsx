@@ -10,13 +10,15 @@ import { getBase64FromDraw, setI2iUploaded } from 'app/_store/canvasStore'
 import { getDefaultPrompt } from 'app/_utils/db'
 import { useStore } from 'statery'
 import { appInfoStore } from 'app/_store/appStore'
-import { summarizeSubmission } from 'app/_utils/submissionPlan'
+import {
+  estimateSubmission,
+  summarizeSubmission
+} from 'app/_utils/submissionPlan'
 import PromptInputSettings from 'app/_data-models/PromptInputSettings'
 import { userInfoStore } from 'app/_store/userStore'
 import DefaultPromptInput from 'app/_data-models/DefaultPromptInput'
 import { logToConsole } from 'app/_utils/debugTools'
 import clsx from 'clsx'
-import { kudosCostV2 } from 'app/_utils/kudosCost'
 import { CreatePageMode } from 'app/_utils/loadInputCache'
 import ActionPanel from 'app/_pages/CreatePage/ActionPanel'
 import useComponentState from 'app/_hooks/useComponentState'
@@ -434,17 +436,7 @@ const CreatePage = ({ className }: { className: string }) => {
     error: planError
   } = summarizeSubmission(input)
 
-  const totalKudosCost = kudosCostV2({
-    width: input.width,
-    height: input.height,
-    steps: input.steps,
-    postProcessors: input.post_processing,
-    samplerName: input.sampler,
-    usesControlNet: input.control_type ? true : false,
-    hasSourceImage: input.source_image ? true : false,
-    denoisingStrength: input.denoising_strength,
-    numImages: totalImagesRequested
-  })
+  const totalKudosCost = loggedIn ? estimateSubmission(input) : 0
 
   const kudosPerImage =
     totalImagesRequested < 1 ||
