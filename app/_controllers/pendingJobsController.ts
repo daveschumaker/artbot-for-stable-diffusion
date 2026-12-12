@@ -1,4 +1,4 @@
-import { appInfoStore } from 'app/_store/appStore'
+import { appInfoStore, setUnsupportedBrowser } from 'app/_store/appStore'
 import { JobStatus } from '_types'
 import { isAppActive } from 'app/_utils/appUtils'
 import {
@@ -11,6 +11,7 @@ import { POLL_COMPLETED_JOBS_INTERVAL } from '_constants'
 import { pageIsPrimaryWindow } from 'app/_utils/primaryWindow'
 import {
   getActivePendingJobs,
+  initLoadPendingJobsFromDb,
   reconcilePendingJobs,
   watchPendingCommits,
   getAllPendingJobs,
@@ -171,8 +172,25 @@ const pendingJobCheckInterval = async () => {
   }
 }
 
-export const initPendingJobService = () => {
+export const initPendingJobService = async () => {
+  // Subscribe before the snapshot. Starting the loops earlier let takeover
+  // race startup and read the same queue and stale claims twice.
   watchPendingCommits()
+  try {
+    await initLoadPendingJobsFromDb()
+    primary = pageIsPrimaryWindow()
+    lastRecovery = Date.now()
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message.includes(
+        'A mutation operation was attempted on a database that did not allow mutations'
+      )
+    )
+      setUnsupportedBrowser(true)
+    logDebug('Initial queue read deferred', error)
+    refreshOnFocus = true
+  }
   updatePendingJobs()
   pendingJobCheckInterval()
   createPendingJobInterval()

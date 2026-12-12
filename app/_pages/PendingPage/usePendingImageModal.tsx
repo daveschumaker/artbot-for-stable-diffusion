@@ -1,6 +1,6 @@
 import { useModal } from '@ebay/nice-modal-react'
 import ImageModal from 'app/_modules/ImageModal'
-import { getImageDetails } from 'app/_utils/db'
+import { getImageDetails, getPendingJobById } from 'app/_utils/db'
 import { useCallback, useEffect, useState } from 'react'
 import { setImageDetailsModalOpen } from 'app/_store/appStore'
 
@@ -66,14 +66,24 @@ const usePendingImageModal = () => {
   }
 
   useEffect(() => {
-    if (!selectedCard?.hordeRequestId) {
+    if (!selectedCard?.deferred && !selectedCard?.hordeRequestId) {
       setImageDetails(selectedCard)
       return
     }
     let active = true
-    getImageDetails(selectedCard.jobId).then((image) => {
-      if (active) setImageDetails(image)
-    })
+    const resolveCard = async () => {
+      const card = selectedCard.deferred
+        ? await getPendingJobById(selectedCard.id)
+        : selectedCard
+      return card?.hordeRequestId ? getImageDetails(card.jobId) : card
+    }
+    resolveCard()
+      .then((image) => {
+        if (active && image) setImageDetails(image)
+      })
+      .catch(() => {
+        // Keep the previous image open if the next card could not be read.
+      })
     return () => {
       active = false
     }

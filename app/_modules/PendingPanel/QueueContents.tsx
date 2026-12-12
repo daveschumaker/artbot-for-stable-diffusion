@@ -7,7 +7,11 @@ import {
   IconSortAscending,
   IconSortDescending
 } from '@tabler/icons-react'
-import { pendingJobsRevision } from 'app/_controllers/pendingJobsCache'
+import DeferredCard from './DeferredCard'
+import {
+  compareDoneCards,
+  pendingJobsRevision
+} from 'app/_controllers/pendingJobsCache'
 import styles from './pendingPanel.module.css'
 import FlexRow from 'app/_components/FlexRow'
 import usePendingJobs, { filterPendingBuckets } from './usePendingJobs'
@@ -31,8 +35,8 @@ export default function QueueContents() {
     () =>
       [...done].sort((left, right) =>
         sort === 'old'
-          ? left.timestamp - right.timestamp
-          : right.timestamp - left.timestamp
+          ? compareDoneCards(left, right)
+          : compareDoneCards(right, left)
       ),
     [done, sort]
   )
@@ -73,6 +77,11 @@ export default function QueueContents() {
             <IconFilter stroke={1.5} />
           </Button>
           <Button
+            aria-label={
+              sort === 'old'
+                ? 'Show newest images first'
+                : 'Show oldest images first'
+            }
             onClick={() => {
               if (sort === 'old') {
                 setSort('new')
@@ -130,12 +139,10 @@ export default function QueueContents() {
             }}
             overscan={5}
             itemContent={(index) => {
-              return (
-                <PendingPanelImageCard
-                  key={`pendingPanel_img_${filteredJobs[index].jobId}`}
-                  imageJob={filteredJobs[index]}
-                />
-              )
+              const card = filteredJobs[index]
+              if (card.deferred)
+                return <DeferredCard key={card.id} id={card.id} />
+              return <PendingPanelImageCard key={card.jobId} imageJob={card} />
             }}
           />
         )}

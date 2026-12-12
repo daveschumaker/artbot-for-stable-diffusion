@@ -1,11 +1,10 @@
 'use client'
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useEffectOnce } from 'app/_hooks/useEffectOnce'
 import AppSettings from 'app/_data-models/AppSettings'
 import { JobStatus } from '_types'
-import CreateImageRequest from 'app/_data-models/CreateImageRequest'
 import { deleteDoneFromPending } from 'app/_utils/db'
 import { db } from 'app/_db/dexie'
 
@@ -33,7 +32,7 @@ import VirtualListContainer from './VirtualListContainer'
 
 const PendingPage = () => {
   const [filter, setFilter] = useState('all')
-  const [validatePending, setValidatePending] = useState(false)
+  const checked = useRef(new Set<string>())
 
   const [showFilterDropdown, setShowFilterDropdown] = useState(false)
   const [showSettingsDropdown, setShowSettingsDropdown] = useState(false)
@@ -58,34 +57,25 @@ const PendingPage = () => {
     }
   })
 
-  /**
-   * Handle a potential race condition where images are somehow deleted from completed items table
-   * but never removed from pending items table, resulting in all sorts of errors.
-   */
-  const verifyImagesExist = useCallback(async () => {
-    if (typeof window !== 'undefined' && window.DEBUG_PENDING_JOBS) {
-      console.log(`pendingPage#verifyImagesExist`)
-    }
-
-    // The first render has no cache snapshot yet. Only remove cards for
-    // which the gallery index confirms the corresponding image is gone.
-    if (!done.length) return
-    const ids = done.map((card: CreateImageRequest) => card.jobId)
-    const existing = new Set(
-      await db.completed.where('jobId').anyOf(ids).keys()
-    )
-    for (const id of ids) {
-      if (!existing.has(id)) await deletePendingJob(id)
-    }
-
-    setValidatePending(true)
-  }, [done])
-
+  // Validate newly visible Done cards against the gallery. Key-only slots
+  // have no jobId until the virtual list actually requests their row.
   useEffect(() => {
-    if (!validatePending) {
-      verifyImagesExist()
+    const ids: string[] = done
+      .filter((card) => card.jobId && !checked.current.has(card.jobId))
+      .map((card) => card.jobId)
+    if (!ids.length) return
+    const seen = checked.current
+    for (const id of ids) seen.add(id)
+    const verify = async () => {
+      const existing = new Set(
+        await db.completed.where('jobId').anyOf(ids).keys()
+      )
+      for (const id of ids) if (!existing.has(id)) await deletePendingJob(id)
     }
-  }, [validatePending, verifyImagesExist])
+    verify().catch(() => {
+      for (const id of ids) seen.delete(id)
+    })
+  }, [done])
 
   let titleDescript = `All images (${count})`
 

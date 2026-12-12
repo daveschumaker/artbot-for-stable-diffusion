@@ -1,4 +1,11 @@
+/** @jest-environment ./test-utils/jsdomWithIndexedDb.js */
+import 'fake-indexeddb/auto'
+import { db } from 'app/_db/dexie'
 import {
+  compareDoneCards,
+  getActivePendingJobs,
+  loadDoneCard,
+  reconcilePendingJobs,
   createPanelSnapshotReader,
   initLoadPendingJobsFromDb,
   refreshPendingJobFromDb,
@@ -12,15 +19,11 @@ import {
   updatePendingJobId,
   failWaitingSiblingsInCache
 } from './pendingJobsCache'
-import {
-  allPendingJobs,
-  deletePendingJobFromDb,
-  getPendingJobById
-} from 'app/_utils/db'
+import { deletePendingJobFromDb, getPendingJobById } from 'app/_utils/db'
 import { JobStatus } from '_types'
 
 jest.mock('app/_utils/db', () => ({
-  allPendingJobs: jest.fn(),
+  failStaleRequestedJobs: jest.fn(),
   deletePendingJobFromDb: jest.fn(),
   getPendingJobById: jest.fn(),
   updatePendingJobInDexie: jest.fn()
@@ -35,7 +38,7 @@ const mockJob = {
 describe('Pending Jobs Tests', () => {
   beforeEach(async () => {
     await deletePendingJobs()
-    ;(allPendingJobs as jest.Mock).mockClear()
+    await db.pending.clear()
     ;(deletePendingJobFromDb as jest.Mock).mockClear()
   })
 
@@ -60,9 +63,52 @@ describe('Pending Jobs Tests', () => {
   })
 
   it('initializes pending jobs from DB', async () => {
-    ;(allPendingJobs as jest.Mock).mockResolvedValue([mockJob])
+    await db.pending.add(mockJob)
     await initLoadPendingJobsFromDb()
     expect(getPendingJob('123')).toEqual(mockJob)
+  })
+
+  it('loads active requests and only the visible history on startup and takeover', async () => {
+    const history = Array.from({ length: 100 }, (_, index) => ({
+      id: index + 2,
+      jobId: 'done-' + index,
+      timestamp: 100 - index,
+      jobStatus: JobStatus.Done,
+      thumbnail: 'expensive'
+    }))
+    await db.pending.bulkAdd([mockJob, ...history])
+    const decoded: number[] = []
+    const record = (row: any) => {
+      if (row?.jobStatus === JobStatus.Done) decoded.push(row.id)
+      return row
+    }
+    db.pending.hook('reading', record)
+    try {
+      await initLoadPendingJobsFromDb()
+      await reconcilePendingJobs()
+      expect(getActivePendingJobs()).toEqual([mockJob])
+      expect(decoded).toEqual([])
+      const read = createPanelSnapshotReader()
+      expect(read().done).toHaveLength(100)
+      const first = [...read().done].sort(compareDoneCards)[0]
+      expect(first.id).toBe(101)
+      await Promise.all([loadDoneCard(first.id), loadDoneCard(first.id)])
+      await reconcilePendingJobs()
+      expect(decoded).toEqual([101])
+      expect(getPendingJob('done-99')).toEqual(history[99])
+      expect(read().done).toHaveLength(100)
+
+      await db.pending.delete(2)
+      await reconcilePendingJobs([2])
+      expect(read().done).toHaveLength(99)
+      const late = loadDoneCard(3)
+      await deletePendingJobs(JobStatus.Done)
+      await late
+      expect(read().done).toEqual([])
+      expect(getActivePendingJobs()).toEqual([mockJob])
+    } finally {
+      db.pending.hook('reading').unsubscribe(record)
+    }
   })
 
   describe('refreshPendingJobFromDb, after another tab claims a job', () => {

@@ -24,16 +24,13 @@ export function filterPendingBuckets(
 }
 
 export default function usePendingJobs() {
-  const [buckets, setBuckets] = useState<any[][]>([[], [], [], [], []])
-  useEffect(() => {
-    const read = createPanelSnapshotReader()
-    let revision = -1
-    const refresh = () => {
-      if (revision === pendingJobsRevision()) return
-      revision = pendingJobsRevision()
-      const { done, other } = read()
+  const [read] = useState(() => {
+    const snapshot = createPanelSnapshotReader()
+    return () => {
+      const revision = pendingJobsRevision()
+      const { done, other } = snapshot()
       other.sort((left, right) => left.id - right.id)
-      setBuckets([
+      const buckets: any[][] = [
         done,
         other.filter((job) => job.jobStatus === JobStatus.Processing),
         other.filter(
@@ -43,11 +40,22 @@ export default function usePendingJobs() {
         ),
         other.filter((job) => job.jobStatus === JobStatus.Waiting),
         other.filter((job) => job.jobStatus === JobStatus.Error)
-      ])
+      ]
+      return { buckets, revision }
+    }
+  })
+  const [current, setCurrent] = useState(read)
+  useEffect(() => {
+    let revision = current.revision
+    const refresh = () => {
+      if (revision === pendingJobsRevision()) return
+      const next = read()
+      revision = next.revision
+      setCurrent(next)
     }
     refresh()
     const timer = setInterval(refresh, 250)
     return () => clearInterval(timer)
-  }, [])
-  return buckets
+  }, [read, current.revision])
+  return current.buckets
 }
