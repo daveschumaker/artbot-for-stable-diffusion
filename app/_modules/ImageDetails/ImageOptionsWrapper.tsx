@@ -77,15 +77,15 @@ const ImageOptionsWrapper = ({
   const [tileSize, setTileSize] = useState('128px')
 
   const fetchParentJobDetails = useCallback(async () => {
-    const details: CreateImageRequest = await getParentJobDetails(
-      imageDetails.parentJobId as string
-    )
-
-    if (imageDetails.jobId === details.jobId || !imageDetails.parentJobId) {
+    // Standalone and legacy images have no parent key to query in IndexedDB.
+    if (!imageDetails.parentJobId) {
       setHasParentJob(false)
-    } else {
-      setHasParentJob(true)
+      return
     }
+    const details = await getParentJobDetails(imageDetails.parentJobId)
+    setHasParentJob(
+      Boolean(details.jobId && details.jobId !== imageDetails.jobId)
+    )
   }, [imageDetails.jobId, imageDetails.parentJobId])
 
   const handleCopyPromptClick = async () => {
