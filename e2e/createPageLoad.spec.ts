@@ -65,9 +65,11 @@ test('the fields are usable once the saved input has loaded', async ({
 }) => {
   await mockBackend(page)
   await page.goto('/artbot/create')
-  await page.waitForLoadState('networkidle')
-
-  await expect(page.getByPlaceholder('Describe your image')).toBeEnabled()
+  // The server-rendered header can be network-idle before Create even mounts.
+  // Give saved input the same five-second assertion window once the form exists.
+  const prompt = page.getByPlaceholder('Describe your image')
+  await prompt.waitFor({ state: 'visible' })
+  await expect(prompt).toBeEnabled()
   await expect(
     page.locator('input[max="200"]:not([type="range"])')
   ).toBeEnabled()
