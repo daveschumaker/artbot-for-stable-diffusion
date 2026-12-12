@@ -160,7 +160,7 @@ const PendingPage = () => {
     // The first render has no cache snapshot yet. Only remove cards for
     // which the gallery index confirms the corresponding image is gone.
     if (!done.length) return
-    const ids = done.map((card) => card.jobId)
+    const ids = done.map((card: CreateImageRequest) => card.jobId)
     const existing = new Set(
       await db.completed.where('jobId').anyOf(ids).keys()
     )
