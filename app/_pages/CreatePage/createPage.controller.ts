@@ -3,7 +3,7 @@ import CreateImageRequest from 'app/_data-models/CreateImageRequest'
 import DefaultPromptInput from 'app/_data-models/DefaultPromptInput'
 import { Dispatch } from 'react'
 import { getCanvasStore, resetSavedDrawingState } from 'app/_store/canvasStore'
-import { SetInput } from '_types'
+import type { InputAction } from 'app/_modules/InputProvider/context'
 import { logDataForDebugging } from 'app/_utils/debugTools'
 import { showErrorToast, showSuccessToast } from 'app/_utils/notificationUtils'
 import { SourceProcessing, savePromptHistory } from 'app/_utils/promptUtils'
@@ -16,7 +16,7 @@ interface CreateClick {
   input: DefaultPromptInput
   setPending: Dispatch<boolean>
   setErrors: Dispatch<any>
-  setInput: SetInput
+  setInput: Dispatch<InputAction>
   router: any
   disableRedirect?: boolean
 }
@@ -122,7 +122,9 @@ export const handleCreateClick = async ({
     return
   }
   if (!AppSettings.get('savePromptOnCreate')) {
-    setInput({ prompt: '' })
+    setInput((current) =>
+      current.prompt === input.prompt ? { prompt: '' } : null
+    )
   }
 
   if (!AppSettings.get('stayOnCreate') && !disableRedirect) {

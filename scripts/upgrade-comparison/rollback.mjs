@@ -74,8 +74,75 @@ try {
   let page = await openProbe(context, net)
   const before = await auditStorage(page, { recordDigests: true })
   // comparison-job-10 for single-image requests, generation-1-9 for a batch.
-  const newest = source.batch.rows.map((row) => row.jobId).sort().at(-1)
+  const newest = source.batch.rows
+    .map((row) => row.jobId)
+    .sort()
+    .at(-1)
   result.opened = newest
+  if (source.batch.rows.some((row) => row.hordeRequestId)) {
+    // An upgrade and immediate rollback of active cards. Deliberately exercise
+    // the old reader before its normal long-idle Done-card cleanup can run.
+    await page.evaluate(() =>
+      localStorage.setItem(
+        'ArtBotLastActive',
+        String(Math.floor(Date.now() / 1000))
+      )
+    )
+    await page.goto(ORIGIN + '/artbot/pending')
+    const prompt = 'a cat wearing sunglasses, regression comparison'
+    const card = page
+      .locator('[class*="PendingItemWrapper"]')
+      .filter({ has: page.getByAltText(prompt, { exact: true }) })
+      .first()
+    await card.getByAltText(prompt, { exact: true }).click()
+    await expect
+      .poll(() =>
+        page.locator('#image-modal img').evaluateAll(async (images) => {
+          const records = await window._artbotDb.completed
+            .filter(
+              (r) =>
+                r.prompt === 'a cat wearing sunglasses, regression comparison'
+            )
+            .toArray()
+          return images.some(
+            (img) =>
+              img.naturalWidth > 0 &&
+              records.some((r) => img.src.endsWith(',' + r.base64String))
+          )
+        })
+      )
+      .toBe(true)
+    await page.keyboard.press('Escape')
+    await card.getByTitle('Copy and re-edit prompt').click()
+    await expect(page).toHaveURL(/create\?edit=true/)
+    await expect(page.getByPlaceholder('Describe your image')).toHaveValue(
+      prompt
+    )
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const copied = (
+            await window._artbotDb.settings
+              .where({ name: 'promptInput' })
+              .first()
+          )?.setting
+          const images = await window._artbotDb.completed
+            .filter(
+              (r) =>
+                r.prompt === 'a cat wearing sunglasses, regression comparison'
+            )
+            .toArray()
+          return images.some(
+            (r) =>
+              String(r.seed) === String(copied?.seed) &&
+              r.seed &&
+              r.prompt === copied?.prompt
+          )
+        })
+      )
+      .toBeTruthy()
+    result.pendingPreviewAndCopy = 'passed'
+  }
   await page.goto(`${ORIGIN}/artbot/image/${encodeURIComponent(newest)}`)
   await expect
     .poll(

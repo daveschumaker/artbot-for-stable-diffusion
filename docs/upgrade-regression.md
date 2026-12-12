@@ -89,6 +89,14 @@ With `--batching`, the request is interrupted while still running (API
 outage, browser restart, primary tab closed) rather than half-released. See
 [batched image requests](batching.md).
 
+For rollback after batching was enabled, build the control at `1bd51aae`
+with `git apply /path/to/candidate/scripts/upgrade-comparison/pending-reader.patch`
+before running the rollback check. This is a reader-only backport. The stock
+control can still open gallery images, but its Pending modal and Copy action
+expect the full image and settings on each Done card. The batched rollback check
+opens the old Pending modal and checks its original image bytes, then copies
+the card and verifies the restored prompt and generation seed.
+
 Rollback copies the **closed** candidate profile after a successful ten-image
 batch, serves the control code, displays a newly generated image and requires
 all 53 completed records to retain identical bytes and database versions. It

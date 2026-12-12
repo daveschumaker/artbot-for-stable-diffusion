@@ -15,7 +15,8 @@ import styles from './pendingPage.module.css'
 import {
   deletePendingJob,
   deletePendingJobs,
-  getAllPendingJobs
+  getAllPendingJobs,
+  pendingJobsRevision
 } from 'app/_controllers/pendingJobsCache'
 import FlexRow from 'app/_components/FlexRow'
 import { IconFilter, IconInfoTriangle, IconSettings } from '@tabler/icons-react'
@@ -48,7 +49,10 @@ const PendingPage = () => {
   }, [initLoad])
 
   useEffect(() => {
+    let lastRevision = -1
     const interval = setInterval(() => {
+      if (lastRevision === pendingJobsRevision()) return
+      lastRevision = pendingJobsRevision()
       setPendingImages(getAllPendingJobs())
       setInitLoad(false)
     }, 250)

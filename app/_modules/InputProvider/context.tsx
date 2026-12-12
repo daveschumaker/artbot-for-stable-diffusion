@@ -12,7 +12,9 @@ type InputContextType = {
 }
 
 type InputState = InstanceType<typeof DefaultPromptInput>
-type InputAction = Partial<InputState>
+export type InputAction =
+  | Partial<InputState>
+  | ((current: InputState) => Partial<InputState> | null)
 type InputReducer = React.Reducer<InputState, InputAction>
 
 interface InputProviderProps {
@@ -37,8 +39,10 @@ export const InputProvider: React.FC<InputProviderProps> = ({ children }) => {
 
   const inputReducer: InputReducer = (
     state: DefaultPromptInput,
-    newState: Partial<DefaultPromptInput>
+    action: InputAction
   ) => {
+    const newState = typeof action === 'function' ? action(state) : action
+    if (!newState) return state
     const updatedInputState = { ...state, ...newState }
 
     if (pageLoaded) {
