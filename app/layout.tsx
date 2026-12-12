@@ -15,6 +15,7 @@ import { HeaderNav } from './_componentsV2/HeaderNav'
 import ModalProvider from './_modules/ModalProvider'
 import QueryProvider from './_providers/QueryProvider'
 import LibraryRecovery, { LibraryContent } from './_providers/LibraryRecovery'
+import DraftStartup from './_providers/DraftStartup'
 import GlobalDataSync from './_modules/GlobalDataSync'
 
 export const metadata: Metadata = {
@@ -90,20 +91,22 @@ export default async function RootLayout({
           <ModalProvider>
             <HeaderNav />
             <LibraryRecovery>
-              <div style={{ flex: 1, minHeight: '100vh' }}>
-                <LibraryContent>
-                  <Suspense fallback={null}>
-                    <AppInit />
-                  </Suspense>
-                  <GlobalDataSync />
-                  <AppAnalytics />
-                  <PollController />
-                  <ToastContainer />
-                  <SlidingMenu />
-                </LibraryContent>
-                {children}
-              </div>
-              <FooterV2 />
+              <DraftStartup>
+                <div style={{ flex: 1, minHeight: '100vh' }}>
+                  <LibraryContent>
+                    <Suspense fallback={null}>
+                      <AppInit />
+                    </Suspense>
+                    <GlobalDataSync />
+                    <AppAnalytics />
+                    <PollController />
+                    <ToastContainer />
+                    <SlidingMenu />
+                  </LibraryContent>
+                  {children}
+                </div>
+                <FooterV2 />
+              </DraftStartup>
             </LibraryRecovery>
           </ModalProvider>
         </QueryProvider>

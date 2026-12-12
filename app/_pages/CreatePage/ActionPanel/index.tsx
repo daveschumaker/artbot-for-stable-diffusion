@@ -12,8 +12,7 @@ import Linker from 'app/_components/Linker'
 import Errors from 'app/_utils/errors'
 import { forwardRef, useState } from 'react'
 import DropdownOptions from 'app/_modules/DropdownOptions'
-import DryRunCalculator from '../PromptInput/DryRunCalculator'
-import DeleteConfirmModal from 'app/_modules/DeleteConfirmModal'
+import dynamic from 'next/dynamic'
 import useLockedBody from 'app/_hooks/useLockedBody'
 import styles from './actionPanel.module.css'
 import { useInput } from 'app/_modules/InputProvider/context'
@@ -21,7 +20,17 @@ import clsx from 'clsx'
 import { useInputErrors } from 'app/_modules/ErrorProvider/context'
 import { useModal } from '@ebay/nice-modal-react'
 import Modal from 'app/_componentsV2/Modal'
-import ErrorsPanel from './ErrorsPanel'
+
+const DryRunCalculator = dynamic(
+  () => import('../PromptInput/DryRunCalculator'),
+  {
+    loading: () => <div role="status">Loading estimate…</div>
+  }
+)
+const ErrorsPanel = dynamic(() => import('./ErrorsPanel'))
+const DeleteConfirmModal = dynamic(
+  () => import('app/_modules/DeleteConfirmModal')
+)
 
 interface Props {
   errors: { [key: string]: boolean }

@@ -49,6 +49,28 @@ for (const fromLink of [false, true]) {
   })
 }
 
+test('Create requests worker details only when the worker picker opens', async ({
+  page
+}) => {
+  await mockBackend(page)
+  let requests = 0
+  await page.route(/\/api\/v2\/workers$/, (route) => {
+    requests++
+    return route.fulfill({
+      json: [],
+      headers: { 'access-control-allow-origin': '*' }
+    })
+  })
+  await page.goto('/artbot/create')
+  await page.getByRole('button', { name: 'Browse model details' }).waitFor()
+  expect(requests).toBe(0)
+  await page.getByRole('button', { name: 'Target specific worker' }).click()
+  await expect(
+    page.getByText('Search by worker name or worker ID:')
+  ).toBeVisible()
+  await expect.poll(() => requests).toBe(1)
+})
+
 test('prompt libraries and tags load when opened and preserve the draft', async ({
   page
 }) => {
