@@ -1,15 +1,23 @@
 'use client'
 import { libraryStorage } from 'app/_backup/platform'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  Suspense,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState
+} from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 
+import { LibraryContent } from 'app/_providers/LibraryRecovery'
 import PageTitle from 'app/_components/PageTitle'
 import { loadEditPrompt, SourceProcessing } from 'app/_utils/promptUtils'
 import { getBase64FromDraw, setI2iUploaded } from 'app/_store/canvasStore'
 import { getDefaultPrompt } from 'app/_utils/db'
 import { useStore } from 'statery'
-import { appInfoStore } from 'app/_store/appStore'
 import {
   estimateSubmission,
   summarizeSubmission
@@ -19,7 +27,6 @@ import { userInfoStore } from 'app/_store/userStore'
 import DefaultPromptInput from 'app/_data-models/DefaultPromptInput'
 import { logToConsole } from 'app/_utils/debugTools'
 import clsx from 'clsx'
-import { CreatePageMode } from 'app/_utils/loadInputCache'
 import ActionPanel from 'app/_pages/CreatePage/ActionPanel'
 import useComponentState from 'app/_hooks/useComponentState'
 import {
@@ -28,7 +35,6 @@ import {
 } from 'app/_controllers/imageDetailsCommon'
 import { handleCreateClick } from './createPage.controller'
 import PromptInput from 'app/_pages/CreatePage/PromptInput'
-import { CreatePageQueryParams } from '_types/artbot'
 import OptionsPanel from 'app/_pages/CreatePage/OptionsPanel'
 import FlexRow from 'app/_components/FlexRow'
 import CreatePageSettings from './Settings'
@@ -39,45 +45,75 @@ import styles from './createPage.module.css'
 import { Button } from 'app/_components/Button'
 import { IconAlertTriangle, IconArrowBarToUp } from '@tabler/icons-react'
 import TooltipComponent from 'app/_components/TooltipComponent'
-import { CREATE_PAGE_PARAM } from '_constants'
 import AdvancedOptionsPanelV2 from 'app/_modules/AdvancedOptionsPanelV2'
 import TargetWorker from './TargetWorker'
 
 const defaultState: DefaultPromptInput = new DefaultPromptInput()
+
+const migrateLegacyInput = async (data: string) => {
+  try {
+    const json = JSON.parse(data)
+    delete json.canvasData
+    delete json.canvasStore
+    delete json.maskData
+
+    const input = new DefaultPromptInput()
+
+    for (const key in json) {
+      if (json.hasOwnProperty(key) && input.hasOwnProperty(key)) {
+        // hasOwnProperty above guarantees key is a DefaultPromptInput field.
+        ;(input as Record<keyof DefaultPromptInput, unknown>)[
+          key as keyof DefaultPromptInput
+        ] = json[key]
+      }
+    }
+
+    await PromptInputSettings.updateSavedInput_NON_DEBOUNCED(input)
+    libraryStorage.removeItem('PromptInputSettings')
+  } catch (err) {
+    console.log(`Error occurred while migrating PromptInputSettings`, err)
+  }
+}
+
+type LoadDraft = (
+  params: ReturnType<typeof useSearchParams>,
+  signal: AbortSignal
+) => Promise<void>
+
+// Reading search parameters here keeps the rest of the form prerenderable.
+function DraftLoader({ load }: { load: LoadDraft }) {
+  const params = useSearchParams()
+  useLayoutEffect(() => {
+    const controller = new AbortController()
+    load(params, controller.signal)
+    return () => controller.abort()
+  }, [load, params])
+  return null
+}
 
 const CreatePage = ({ className }: { className: string }) => {
   const [actionPanelVisible, setActionPanelVisible] = useState(true)
   const actionPanelRef = useRef<HTMLDivElement>(null)
   const [hasError] = useState(false)
 
-  const { input, setInput, setPageLoaded } = useInput()
+  const { input, setInput, pageLoaded, setPageLoaded } = useInput()
+  // Keep the prompt interactive while React mounts the rest of the controls.
+  // Only the first load is deferred. Switching panels keeps their state.
+  const showOptions = useDeferredValue(pageLoaded)
   const { width } = useWindowSize()
-  const appState = useStore(appInfoStore)
-  const userInfo = useStore(userInfoStore)
-
-  const { buildId } = appState
-  const { loggedIn } = userInfo
-
-  const [build, setBuild] = useState(buildId)
-  const [query, setQuery] = useState<CreatePageQueryParams>({})
+  const { loggedIn } = useStore(userInfoStore)
   const [restoreStatus, setRestoreStatus] = useState<
     'loading' | 'ready' | 'mask-error'
   >('loading')
 
   const router = useRouter()
-  const searchParams = useSearchParams()
+  const restored = useRef(false)
 
   const [pending, setPending] = useState(false)
 
   const [errors, setErrors] = useComponentState(
     {} as { [key: string]: boolean }
   )
-
-  const watchBuild = useCallback(() => {
-    if (!build) {
-      setBuild(buildId)
-    }
-  }, [build, buildId])
 
   const handleSubmit = useCallback(() => {
     if (restoreStatus !== 'ready') return
@@ -131,56 +167,32 @@ const CreatePage = ({ className }: { className: string }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [input.source_image, input.tiling])
 
-  useEffect(() => {
-    watchBuild()
-  }, [watchBuild])
-
-  const updateLocalStorate = async () => {
-    const data = libraryStorage.getItem('PromptInputSettings')
-
-    if (data) {
-      try {
-        const json = JSON.parse(data)
-        delete json.canvasData
-        delete json.canvasStore
-        delete json.maskData
-
-        const input = new DefaultPromptInput()
-
-        for (const key in json) {
-          if (json.hasOwnProperty(key) && input.hasOwnProperty(key)) {
-            // hasOwnProperty above guarantees key is a DefaultPromptInput field.
-            ;(input as Record<keyof DefaultPromptInput, unknown>)[
-              key as keyof DefaultPromptInput
-            ] = json[key]
-          }
-        }
-
-        await PromptInputSettings.updateSavedInput_NON_DEBOUNCED(input)
-        libraryStorage.removeItem('PromptInputSettings')
-      } catch (err) {
-        console.log(`Error occurred while migrating PromptInputSettings`, err)
-      }
-    }
-  }
-
-  const handleInitLoad = useCallback(
-    async (signal: AbortSignal) => {
+  const handleInitLoad = useCallback<LoadDraft>(
+    async (params, signal) => {
+      const drawing = params?.get('drawing')
+      const model = params?.get('model')
+      const preset = params?.get('preset')
+      const prompt = params?.get('prompt')
+      // Panel links drop earlier query parameters. Keep the working draft
+      // unless the link explicitly asks to load a new input.
+      if (
+        restored.current &&
+        !drawing &&
+        !model &&
+        !preset &&
+        !prompt &&
+        !params?.has('edit')
+      )
+        return
+      restored.current = false
       setRestoreStatus('loading')
 
-      await updateLocalStorate()
+      const legacy = libraryStorage.getItem('PromptInputSettings')
+      if (legacy) await migrateLegacyInput(legacy)
+      if (signal.aborted) return
 
-      // Set initial state here as default. Will act as fallback in case none of the other options work.
-      let initialState: DefaultPromptInput | null = new DefaultPromptInput()
-
-      // Step 1. Load user prompt settings, if available
-      const promptInput = await PromptInputSettings.load()
-
-      initialState = { ...promptInput } as DefaultPromptInput
-
-      // Step 2. Check if drawing mode
-      if (query[CreatePageMode.LOAD_DRAWING]) {
-        initialState = null
+      let initialState: DefaultPromptInput
+      if (drawing) {
         // loadEditPrompt types control_type as a plain string, but the saved
         // value always comes from a DefaultPromptInput's CONTROL_TYPES field.
         initialState = {
@@ -196,7 +208,10 @@ const CreatePage = ({ className }: { className: string }) => {
           name: 'LoadInput_Step_3',
           debugKey: 'DEBUG_LOAD_INPUT'
         })
+      } else {
+        initialState = await PromptInputSettings.load()
       }
+      if (signal.aborted) return
 
       // Step 3. Validate various prompt parameters (e.g., correct model vs. source_processing type)
       // TODO: Move into subfolder / function?
@@ -281,15 +296,8 @@ const CreatePage = ({ className }: { className: string }) => {
 
       // Step 4. Check for other query param states.
       // Step 4a. If query param is for loading a model, set model:
-      if (
-        initialState &&
-        query[CREATE_PAGE_PARAM.LoadModel as keyof CreatePageQueryParams]
-      ) {
-        initialState.models = [
-          query[
-            CREATE_PAGE_PARAM.LoadModel as keyof CreatePageQueryParams
-          ] as string
-        ]
+      if (model) {
+        initialState.models = [model]
 
         logToConsole({
           data: initialState,
@@ -299,11 +307,8 @@ const CreatePage = ({ className }: { className: string }) => {
       }
 
       // Step 4b. If query param is a prompt, set prompt:
-      if (
-        initialState &&
-        query[CREATE_PAGE_PARAM.Prompt as keyof CreatePageQueryParams]
-      ) {
-        initialState.prompt = query[CreatePageMode.PROMPT] as string
+      if (prompt) {
+        initialState.prompt = prompt
 
         logToConsole({
           data: initialState,
@@ -333,12 +338,12 @@ const CreatePage = ({ className }: { className: string }) => {
       }
 
       // Step 6. Handle preset query param
-      if (query[CreatePageMode.PRESET]) {
+      if (preset) {
         const { handleUsePreset } = await import(
           './PromptInput/StylePresetsDropdown/presetController'
         )
         const presetInput = handleUsePreset({
-          key: query[CreatePageMode.PRESET],
+          key: preset,
           input: initialState as DefaultPromptInput
         })
 
@@ -352,7 +357,7 @@ const CreatePage = ({ className }: { className: string }) => {
       }
 
       // Step 6. Set input
-      if (initialState?.source_image && !query[CreatePageMode.LOAD_DRAWING]) {
+      if (initialState?.source_image && !drawing) {
         restoreCanvasLayers({
           canvasData: initialState.canvasData,
           maskData: maskRestoreFailed ? null : initialState.maskData
@@ -375,30 +380,19 @@ const CreatePage = ({ className }: { className: string }) => {
       })
 
       // Step 7. Set pageLoaded so we can start error checking and auto saving input.
+      restored.current = true
       setPageLoaded(true)
     },
-    [query, setInput, setPageLoaded]
+    [setInput, setPageLoaded]
   )
 
-  // DO NOT SET INPUT STUFF until after useEffect runs! Let this function be the sole source of input truth.
-  // Check various load states and modes for CreatePage and set preferences based on that here.
-  // Thoughts: if we handle all initial input state here, we shouldn't need to track various modes.
-  // e.g., anywhere else on the site uses the "savePrompt" method. This simply loads it.
-  useEffect(() => {
-    const controller = new AbortController()
-    handleInitLoad(controller.signal)
-    return () => controller.abort()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query])
-
-  useEffect(() => {
-    setQuery({
-      drawing: searchParams?.get('drawing'),
-      model: searchParams?.get('model'),
-      preset: searchParams?.get('preset'),
-      prompt: searchParams?.get('prompt')
-    })
-  }, [searchParams])
+  const loader = (
+    <LibraryContent>
+      <Suspense fallback={null}>
+        <DraftLoader load={handleInitLoad} />
+      </Suspense>
+    </LibraryContent>
+  )
 
   useEffect(() => {
     if (typeof width !== 'undefined' && width < 640) {
@@ -448,6 +442,7 @@ const CreatePage = ({ className }: { className: string }) => {
   if (restoreStatus === 'mask-error') {
     return (
       <main className={className}>
+        {loader}
         <PageTitle>Create a new image</PageTitle>
         <p role="alert">
           ArtBot could not restore the editable inpainting mask.
@@ -468,6 +463,7 @@ const CreatePage = ({ className }: { className: string }) => {
 
   return (
     <main className={className}>
+      {loader}
       <div className="flex flex-row items-center w-full">
         <PageTitle>
           Create a new image{' '}
@@ -582,23 +578,27 @@ const CreatePage = ({ className }: { className: string }) => {
           </FlexRow>
         </div>
 
-        <AdvancedOptionsPanelV2 />
+        <AdvancedOptionsPanelV2 showOptions={showOptions} />
 
-        <OptionsPanel setErrors={setErrors} />
+        {showOptions && (
+          <>
+            <OptionsPanel setErrors={setErrors} />
 
-        <ActionPanel
-          disableSubmit={restoreStatus === 'loading'}
-          errors={errors}
-          resetInput={resetInput}
-          handleSubmit={handleSubmit}
-          pending={pending}
-          batchDescription={description}
-          planError={planError}
-          totalImagesRequested={totalImagesRequested}
-          loggedIn={loggedIn}
-          totalKudosCost={totalKudosCost}
-          kudosPerImage={kudosPerImage}
-        />
+            <ActionPanel
+              disableSubmit={restoreStatus === 'loading'}
+              errors={errors}
+              resetInput={resetInput}
+              handleSubmit={handleSubmit}
+              pending={pending}
+              batchDescription={description}
+              planError={planError}
+              totalImagesRequested={totalImagesRequested}
+              loggedIn={loggedIn}
+              totalKudosCost={totalKudosCost}
+              kudosPerImage={kudosPerImage}
+            />
+          </>
+        )}
       </fieldset>
     </main>
   )

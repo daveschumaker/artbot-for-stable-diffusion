@@ -1,3 +1,4 @@
+import { useLibraryReady } from 'app/_providers/LibraryRecovery'
 import { useModal } from '@ebay/nice-modal-react'
 import { IconDevicesPc } from '@tabler/icons-react'
 import { Button } from 'app/_components/Button'
@@ -12,19 +13,22 @@ export default function TargetWorker() {
   const targetWorkerModal = useModal(Modal)
   const queryClient = useQueryClient()
 
+  const ready = useLibraryReady()
   useEffect(() => {
+    if (!ready) return
     // Load the worker list early, so the picker opens with it ready.
     // A failure here is fine: the picker loads the list again when opened.
     queryClient.query(imageWorkersQuery).catch(() => {})
-  }, [queryClient])
+  }, [queryClient, ready])
 
   useEffect(() => {
+    if (!ready) return
     const worker = sessionStorage.getItem('forceSelectedWorker')
 
     if (worker) {
       setForceSelectedWorker(true)
     }
-  }, [])
+  }, [ready])
 
   return (
     <>

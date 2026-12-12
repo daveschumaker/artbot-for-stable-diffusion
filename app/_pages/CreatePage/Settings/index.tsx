@@ -1,3 +1,4 @@
+import { useLibraryReady } from 'app/_providers/LibraryRecovery'
 import { IconSettings } from '@tabler/icons-react'
 import DropdownOptions from 'app/_modules/DropdownOptions'
 import { Button } from 'app/_components/Button'
@@ -12,11 +13,13 @@ export default function CreatePageSettings() {
   const [stayOnCreate, setStayOnCreate] = useState(false)
   const [negativePanelOpen, setNegativePanelOpen] = useState(false)
 
+  const ready = useLibraryReady()
   useEffect(() => {
+    if (!ready) return
     setSavePromptOnCreate(AppSettings.get('savePromptOnCreate') || false)
     setStayOnCreate(AppSettings.get('stayOnCreate') || false)
     setNegativePanelOpen(AppSettings.get('negativePanelOpen'))
-  }, [])
+  }, [ready])
 
   return (
     <>

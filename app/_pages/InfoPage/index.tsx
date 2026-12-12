@@ -6,10 +6,13 @@ import { hordePerformanceQuery } from 'app/_api/horde/performance'
 import Linker from 'app/_components/Linker'
 import PageTitle from 'app/_components/PageTitle'
 import Row from 'app/_modules/Row'
+import { useLibraryReady } from 'app/_providers/LibraryRecovery'
 import SortableTable from 'app/_modules/SortableWorkersTable'
 
 const InfoPage = () => {
-  const perfStats = useQuery(hordePerformanceQuery).data ?? null
+  const ready = useLibraryReady()
+  const perfStats =
+    useQuery({ ...hordePerformanceQuery, enabled: ready }).data ?? null
 
   let stepsPerRequest: string | number = 'N/A'
   let requestsPerMinute: string | number = 'N/A'
@@ -76,7 +79,7 @@ const InfoPage = () => {
         </ul>
       </div>
 
-      <SortableTable />
+      {ready && <SortableTable />}
     </div>
   )
 }

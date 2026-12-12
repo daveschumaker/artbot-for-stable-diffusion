@@ -14,7 +14,7 @@ import FooterV2 from './_components/FooterV2'
 import { HeaderNav } from './_componentsV2/HeaderNav'
 import ModalProvider from './_modules/ModalProvider'
 import QueryProvider from './_providers/QueryProvider'
-import LibraryRecovery from './_providers/LibraryRecovery'
+import LibraryRecovery, { LibraryContent } from './_providers/LibraryRecovery'
 import GlobalDataSync from './_modules/GlobalDataSync'
 
 export const metadata: Metadata = {
@@ -90,19 +90,20 @@ export default async function RootLayout({
           <ModalProvider>
             <HeaderNav />
             <LibraryRecovery>
-              <Suspense fallback={null}>
-                {/* AppInit uses useSearchParams, so keep the boundary inside ModalProvider. */}
-                <div style={{ flex: 1, minHeight: '100vh' }}>
-                  <AppInit />
+              <div style={{ flex: 1, minHeight: '100vh' }}>
+                <LibraryContent>
+                  <Suspense fallback={null}>
+                    <AppInit />
+                  </Suspense>
                   <GlobalDataSync />
                   <AppAnalytics />
                   <PollController />
                   <ToastContainer />
                   <SlidingMenu />
-                  {children}
-                </div>
-                <FooterV2 />
-              </Suspense>
+                </LibraryContent>
+                {children}
+              </div>
+              <FooterV2 />
             </LibraryRecovery>
           </ModalProvider>
         </QueryProvider>

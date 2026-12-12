@@ -9,6 +9,7 @@ import {
 } from 'app/_utils/validationUtils'
 import { modelStore } from 'app/_store/modelStore'
 import { useStore } from 'statery'
+import { useLibraryReady } from 'app/_providers/LibraryRecovery'
 import AppSettings from 'app/_data-models/AppSettings'
 import { countImagesToGenerate } from 'app/_utils/imageUtils'
 import { appInfoStore } from 'app/_store/appStore'
@@ -65,7 +66,9 @@ export const InputErrorsProvider: React.FC<InputErrorsProviderProps> = ({
   const [blockJobs, setBlockJobs] = useState(false)
   const [inputErrors, setInputErrors] = useState({})
 
+  const ready = useLibraryReady()
   useEffect(() => {
+    if (!ready) return
     let updateBlockJobs = false
     const updateErrors = {} as InputErrors
 
@@ -171,7 +174,7 @@ export const InputErrorsProvider: React.FC<InputErrorsProviderProps> = ({
     if (forceSelectedWorker) {
       updateErrors.forceSelectedWorker = `Your jobs are targeting one specific worker.`
     }
-  }, [forceSelectedWorker, input, modelDetails])
+  }, [forceSelectedWorker, input, modelDetails, ready])
 
   return (
     <InputErrorsContext.Provider

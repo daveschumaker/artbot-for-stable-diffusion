@@ -23,7 +23,7 @@ const test = base.extend({
   }
 })
 
-test('ordinary startup shows navigation before JavaScript without recovery UI', async ({
+test('ordinary startup renders Create before JavaScript without recovery UI', async ({
   page
 }) => {
   const errors = trackPageErrors(page)
@@ -40,6 +40,17 @@ test('ordinary startup shows navigation before JavaScript without recovery UI', 
   await page.goto('/artbot/create', { waitUntil: 'commit' })
   try {
     await expect(page.locator('header').getByText('ArtBot')).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'Create a new image' })
+    ).toBeVisible()
+    const prompt = page.getByPlaceholder('Describe your image')
+    await expect(prompt).toBeVisible()
+    await expect(prompt).toBeDisabled()
+    const count = page.locator('input[max="200"]:not([type="range"])')
+    await expect(count).toBeVisible()
+    await expect(count).toBeDisabled()
+    await expect(page.getByText('Image queue', { exact: true })).toBeVisible()
+    await expect(page.getByTitle('Create new image').first()).toBeDisabled()
     await expect(page.getByRole('status')).toHaveCount(0)
   } finally {
     release()
@@ -48,6 +59,29 @@ test('ordinary startup shows navigation before JavaScript without recovery UI', 
     timeout: 30000
   })
   expect(errors).toEqual([])
+})
+
+test('public content and library page headings render with scripts blocked', async ({
+  page
+}) => {
+  await mockBackend(page)
+  await page.route('**/*.js*', (route) => route.abort())
+  await page.goto('/artbot/')
+  await expect(
+    page.getByRole('heading', { name: /Welcome to ArtBot/ })
+  ).toBeVisible()
+  await page.goto('/artbot/settings')
+  await expect(
+    page.getByRole('navigation', { name: 'Settings sections' })
+  ).toBeVisible()
+  await page.goto('/artbot/info')
+  await expect(
+    page.getByRole('link', { name: 'Model details', exact: true }).first()
+  ).toBeVisible()
+  await page.goto('/artbot/images')
+  await expect(page.getByRole('heading', { name: 'Your images' })).toBeVisible()
+  await page.goto('/artbot/pending')
+  await expect(page.getByRole('heading', { name: 'Image queue' })).toBeVisible()
 })
 
 test('failed preference recovery keeps Create closed until a successful retry', async ({

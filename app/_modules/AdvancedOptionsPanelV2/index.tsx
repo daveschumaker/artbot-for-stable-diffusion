@@ -19,12 +19,23 @@ import ControlNetOptions from '../AdvancedOptionsPanel/ControlNetOptions'
 import Denoise from '../AdvancedOptionsPanel/Denoise'
 import WorkflowOptions from '../AdvancedOptionsPanel/Workflows'
 
-export default function AdvancedOptionsPanelV2() {
-  const { input } = useInput()
-
+export default function AdvancedOptionsPanelV2({
+  showOptions
+}: {
+  showOptions: boolean
+}) {
   return (
     <div className={styles.AdvancedOptionsPanel}>
       <ImageCount />
+      {showOptions && <ModelOptions />}
+    </div>
+  )
+}
+
+function ModelOptions() {
+  const { input } = useInput()
+  return (
+    <>
       <SelectSampler />
       <SelectModel />
       <ImageOrientationOptions />
@@ -52,6 +63,6 @@ export default function AdvancedOptionsPanelV2() {
         </FlexibleRow>
       </div>
       <MiscOptions />
-    </div>
+    </>
   )
 }

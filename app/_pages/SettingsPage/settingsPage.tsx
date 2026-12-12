@@ -1,7 +1,8 @@
 'use client'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
-import { useEffect } from 'react'
+import { Suspense, useEffect } from 'react'
+import { LibraryContent } from 'app/_providers/LibraryRecovery'
 import { useRouter, useSearchParams } from 'next/navigation'
 import PageTitle from 'app/_components/PageTitle'
 import { SettingsProvider } from './SettingsContext'
@@ -25,9 +26,23 @@ const sections = [
   { id: 'advanced', label: 'Troubleshooting' }
 ]
 export default function SettingsPage() {
-  const router = useRouter()
+  const initial = <SettingsLayout />
+  return (
+    <LibraryContent fallback={initial}>
+      <Suspense fallback={initial}>
+        <SettingsWithParams />
+      </Suspense>
+    </LibraryContent>
+  )
+}
+
+function SettingsWithParams() {
   const params = useSearchParams()
-  const requested = params?.get('panel') || ''
+  return <SettingsLayout requested={params?.get('panel') || ''} />
+}
+
+function SettingsLayout({ requested }: { requested?: string }) {
+  const router = useRouter()
   const panel =
     requested === 'worker'
       ? 'workers'
@@ -35,6 +50,7 @@ export default function SettingsPage() {
         ? requested
         : ''
   useEffect(() => {
+    if (requested === undefined) return
     const oldAnchor = () => {
       if (
         window.location.hash === '#use-specific-workers' &&
@@ -45,7 +61,7 @@ export default function SettingsPage() {
     oldAnchor()
     window.addEventListener('hashchange', oldAnchor)
     return () => window.removeEventListener('hashchange', oldAnchor)
-  }, [router])
+  }, [router, requested])
   const href = (id: string) => (id ? `/settings?panel=${id}` : '/settings')
   return (
     <div className="pb-24">
@@ -100,16 +116,18 @@ export default function SettingsPage() {
                 That settings section was not found. Showing account settings.
               </p>
             )}
-          <BackupOperations>
-            <SettingsProvider>
-              {panel === '' && <Account />}
-              {panel === 'generation' && <Generation />}
-              {panel === 'prefs' && <Preferences />}
-              {panel === 'workers' && <Workers />}
-              {panel === 'import-export' && <Backup />}
-              {panel === 'advanced' && <Maintenance />}
-            </SettingsProvider>
-          </BackupOperations>
+          {requested !== undefined && (
+            <BackupOperations>
+              <SettingsProvider>
+                {panel === '' && <Account />}
+                {panel === 'generation' && <Generation />}
+                {panel === 'prefs' && <Preferences />}
+                {panel === 'workers' && <Workers />}
+                {panel === 'import-export' && <Backup />}
+                {panel === 'advanced' && <Maintenance />}
+              </SettingsProvider>
+            </BackupOperations>
+          )}
         </div>
       </div>
     </div>
