@@ -1,10 +1,11 @@
 'use client'
 
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { ComponentProps, useState } from 'react'
 
-// Persistent navigation is visible on every route. Warm only destinations
-// the user points at, focuses with the keyboard or touches.
+// Keep the return path to Create warm. Other persistent links wait for
+// pointer, keyboard or touch intent instead of preloading every route.
 export default function NavigationLink({
   href,
   children,
@@ -14,14 +15,16 @@ export default function NavigationLink({
   ComponentProps<typeof Link>,
   'href' | 'children' | 'className' | 'onClick'
 >) {
+  const pathname = usePathname()
   const [warm, setWarm] = useState(false)
+  const returnToCreate = href === '/create' && pathname !== '/create'
   const prepare = () => setWarm(true)
   return (
     <Link
       href={href}
       className={className}
       onClick={onClick}
-      prefetch={warm ? null : false}
+      prefetch={returnToCreate || warm ? null : false}
       onPointerEnter={prepare}
       onFocus={prepare}
       onTouchStart={prepare}
