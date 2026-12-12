@@ -89,6 +89,10 @@ With `--batching`, the request is interrupted while still running (API
 outage, browser restart, primary tab closed) rather than half-released. See
 [batched image requests](batching.md).
 
+If the baseline pins an older installed Chromium, set `ARTBOT_PROFILE_CHROMIUM`
+to that executable for both compare and rollback. The runners verify its hash
+and version against the manifest before opening the disposable profile.
+
 For rollback after batching was enabled, build the control at `1bd51aae`
 with `git apply /path/to/candidate/scripts/upgrade-comparison/pending-reader.patch`
 before running the rollback check. This is a reader-only backport. The stock
