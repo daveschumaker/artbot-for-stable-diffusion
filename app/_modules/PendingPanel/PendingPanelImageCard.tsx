@@ -32,7 +32,8 @@ import {
   IconX
 } from '@tabler/icons-react'
 import SpinnerV2 from 'app/_components/Spinner'
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useEffect, useState } from 'react'
+import { usePendingCardPreview } from './usePendingCardPreview'
 import PendingImageModal from './PendingImageModal'
 import AwesomeModalWrapper from '../AwesomeModal'
 import FlexRow from 'app/_components/FlexRow'
@@ -78,28 +79,22 @@ const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
     cancelPendingJob(job, true)
   }
 
-  const loadImage = useCallback(async () => {
-    if (imageJob.thumbnail || imageJob.base64String) {
-      const img = await base64toBlobUrl(
-        imageJob.thumbnail || imageJob.base64String
-      )
-      if (img) {
-        setImageSrc(img)
-      }
-    }
-  }, [imageJob.base64String, imageJob.thumbnail])
-
+  const preview = usePendingCardPreview(imageJob)
   useEffect(() => {
-    const hasImage = imageJob.base64String || imageJob.thumbnail
-    if (!imageSrc && hasImage) {
-      loadImage()
-    }
-
-    // Clean up Blob URL when the component unmounts
+    let active = true
+    let url: string | undefined
+    if (preview)
+      base64toBlobUrl(preview).then((result) => {
+        if (!result) return
+        url = result
+        if (active) setImageSrc(result)
+        else URL.revokeObjectURL(result)
+      })
     return () => {
-      if (imageSrc) URL.revokeObjectURL(imageSrc)
+      active = false
+      if (url) URL.revokeObjectURL(url)
     }
-  }, [imageJob.base64String, imageJob.thumbnail, imageSrc, loadImage])
+  }, [preview])
 
   return (
     <div className={styles.PendingJobCard} key={imageJob.jobId}>
