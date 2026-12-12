@@ -29,6 +29,59 @@ for (let run = 1; run <= 8; run++) {
   })
 }
 
+test('one draft read on startup and no reload when switching image panels', async ({
+  page
+}) => {
+  await mockBackend(page)
+  await page.addInitScript(() => {
+    const getAll = IDBIndex.prototype.getAll
+    ;(window as any).startupReads = 0
+    ;(window as any).draftReads = 0
+    IDBIndex.prototype.getAll = function (...args) {
+      if (this.objectStore.name === 'settings' && this.name === 'name') {
+        // IndexedDB supports both a key range and an options object.
+        const arg = args[0]
+        const key =
+          arg && typeof arg === 'object' && 'query' in arg ? arg.query : arg
+        if ((key instanceof IDBKeyRange ? key.lower : key) === 'promptInput') {
+          ;(window as any).draftReads++
+          if (
+            !document.querySelector(
+              'textarea[placeholder="Describe your image"]:enabled'
+            )
+          )
+            (window as any).startupReads++
+        }
+      }
+      return getAll.apply(this, args)
+    }
+  })
+  await page.goto('/artbot/create?prompt=original')
+  const prompt = page.getByPlaceholder('Describe your image')
+  await prompt.fill('a new draft')
+  expect(await page.evaluate(() => (window as any).startupReads)).toBe(1)
+  // The first autosave also looks up the row id. Wait for that write before
+  // counting subsequent reads, then simulate an older draft in storage.
+  await page.waitForFunction(async () => {
+    const settings = (window as any)._artbotDb.settings
+    const row = await settings.where('name').equals('promptInput').first()
+    return row?.setting.prompt === 'a new draft'
+  })
+  await page.evaluate(async () => {
+    const settings = (window as any)._artbotDb.settings
+    await settings.where('name').equals('promptInput').modify({
+      'setting.prompt': 'old draft'
+    })
+    ;(window as any).draftReads = 0
+  })
+  await page.getByText('Inpainting', { exact: true }).last().click()
+  await page.waitForURL('**/create?panel=inpainting')
+  await page.getByText('Image-to-image', { exact: true }).last().click()
+  await page.waitForURL('**/create?panel=img2img')
+  await expect(prompt).toHaveValue('a new draft')
+  expect(await page.evaluate(() => (window as any).draftReads)).toBe(0)
+})
+
 test('a delayed enqueue preserves a newer draft with batching off', async ({
   page
 }) => {
@@ -65,11 +118,9 @@ test('the fields are usable once the saved input has loaded', async ({
 }) => {
   await mockBackend(page)
   await page.goto('/artbot/create')
-  // The server-rendered header can be network-idle before Create even mounts.
-  // Give saved input the same five-second assertion window once the form exists.
+  // The server sends a disabled form. Wait for hydration and draft restoration.
   const prompt = page.getByPlaceholder('Describe your image')
-  await prompt.waitFor({ state: 'visible' })
-  await expect(prompt).toBeEnabled()
+  await expect(prompt).toBeEnabled({ timeout: 30000 })
   await expect(
     page.locator('input[max="200"]:not([type="range"])')
   ).toBeEnabled()

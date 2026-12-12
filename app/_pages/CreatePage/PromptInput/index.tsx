@@ -1,3 +1,4 @@
+import { useLibraryReady } from 'app/_providers/LibraryRecovery'
 import dynamic from 'next/dynamic'
 import {
   IconArrowBackUp,
@@ -16,20 +17,22 @@ import styles from './promptInput.module.css'
 import { Button } from 'app/_components/Button'
 import { useEffect, useState } from 'react'
 import DropdownOptions from 'app/_modules/DropdownOptions'
-import StyleTagsDropdown from './StyleTagsDropdown'
-import { useModal } from '@ebay/nice-modal-react'
-import PromptHistoryModal from './PromptHistoryModal'
-import NegativePromptLibraryModal from './NegativePromptLibraryModal'
+import NiceModal from '@ebay/nice-modal-react'
 import { saveNegativePrompt } from 'app/_db/prompts'
 import FlexRow from 'app/_components/FlexRow'
 import Accordion from 'app/_components/Accordion'
 import AccordionItem from 'app/_components/AccordionItem'
-import KeywordsDropdown from './KeywordsDropdown'
 import { hasKeywords } from './KeywordsDropdown/keywordsController'
 import AppSettings from 'app/_data-models/AppSettings'
 import TextArea from 'app/_components/TextArea'
 import { useInput } from 'app/_modules/InputProvider/context'
 
+const StyleTagsDropdown = dynamic(() => import('./StyleTagsDropdown'), {
+  loading: () => <div role="status">Loading tags…</div>
+})
+const KeywordsDropdown = dynamic(() => import('./KeywordsDropdown'), {
+  loading: () => <div role="status">Loading keywords…</div>
+})
 const StylePresetsDropdown = dynamic(() => import('./StylePresetsDropdown'), {
   loading: () => <div role="status">Loading…</div>
 })
@@ -38,8 +41,6 @@ export default function PromptInput() {
   const { input, setInput } = useInput()
 
   const [negativePanelOpen, setNegativePanelOpen] = useState(false)
-  const negativePromptLibraryModal = useModal(NegativePromptLibraryModal)
-  const promptHistoryModal = useModal(PromptHistoryModal)
   const [undoPrompt, setUndoPrompt] = useState('')
   const [undoNegative, setUndoNegative] = useState('')
 
@@ -47,10 +48,12 @@ export default function PromptInput() {
   const [showPresets, setShowPresets] = useState(false)
   const [showTags, setShowTags] = useState(false)
 
+  const ready = useLibraryReady()
   useEffect(() => {
+    if (!ready) return
     const negOpen = AppSettings.get('negativePanelOpen') || false
     setNegativePanelOpen(negOpen)
-  }, [])
+  }, [ready])
 
   return (
     <div className={styles.wrapper}>
@@ -124,7 +127,12 @@ export default function PromptInput() {
               <IconCodePlus stroke={1.5} />
             </Button>
             <Button
-              onClick={() => promptHistoryModal.show({ setInput })}
+              onClick={async () => {
+                const { default: PromptHistoryModal } = await import(
+                  './PromptHistoryModal'
+                )
+                NiceModal.show(PromptHistoryModal, { setInput })
+              }}
               size="small"
             >
               <IconBook stroke={1.5} />{' '}
@@ -231,7 +239,11 @@ export default function PromptInput() {
                   <span className={styles.mobileHide}>Save</span>
                 </Button>
                 <Button
-                  onClick={() => negativePromptLibraryModal.show({ setInput })}
+                  onClick={async () => {
+                    const { default: NegativePromptLibraryModal } =
+                      await import('./NegativePromptLibraryModal')
+                    NiceModal.show(NegativePromptLibraryModal, { setInput })
+                  }}
                   size="small"
                 >
                   <IconFolder stroke={1.5} />{' '}

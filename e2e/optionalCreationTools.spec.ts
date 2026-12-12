@@ -49,6 +49,31 @@ for (const fromLink of [false, true]) {
   })
 }
 
+test('prompt libraries and tags load when opened and preserve the draft', async ({
+  page
+}) => {
+  const errors = trackPageErrors(page)
+  await mockBackend(page)
+  await page.goto('/artbot/create')
+  const prompt = page.getByPlaceholder('Describe your image')
+  await prompt.fill('a river')
+  await page.getByRole('button', { name: 'Prompts', exact: true }).click()
+  const history = page.getByPlaceholder('Search prompt history...')
+  await expect(history).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(history).toBeHidden()
+  await page.getByText('Negative prompt', { exact: false }).first().click()
+  await page.getByRole('button', { name: 'Load', exact: true }).click()
+  const negatives = page.getByText('Negative Prompt Library', { exact: true })
+  await expect(negatives).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(negatives).toBeHidden()
+  await page.getByRole('button', { name: 'Tags', exact: true }).click()
+  await page.getByText('Cel Shading', { exact: true }).click()
+  await expect(prompt).toHaveValue('a river, Cel Shading')
+  expect(errors).toEqual([])
+})
+
 test('model details and saved LoRA and embedding dialogs open, close, and reopen', async ({
   page
 }) => {

@@ -8,6 +8,8 @@ import {
   IconSortAscending,
   IconSortDescending
 } from '@tabler/icons-react'
+import { LibraryContent } from 'app/_providers/LibraryRecovery'
+import { pendingJobsRevision } from 'app/_controllers/pendingJobsCache'
 import styles from './pendingPanel.module.css'
 import FlexRow from 'app/_components/FlexRow'
 import usePendingJobs, { filterPendingBuckets } from './usePendingJobs'
@@ -21,6 +23,19 @@ import PendingPanelImageCard from './PendingPanelImageCard'
 import PendingTips from './Tips'
 
 export default function PendingPanel() {
+  return (
+    <div className={styles.PendingPanelWrapper}>
+      <FlexRow gap={4} pb={8}>
+        <IconPhoto stroke={1.5} /> Image queue
+      </FlexRow>
+      <LibraryContent>
+        <QueueContents />
+      </LibraryContent>
+    </div>
+  )
+}
+
+function QueueContents() {
   const [done, processing, queued, waiting, error] = usePendingJobs()
   const [filter, setFilter] = useState('all')
   const [showFilterDropdown, setShowFilterDropdown] = useState(false)
@@ -38,11 +53,9 @@ export default function PendingPanel() {
   )
   const buckets = [sortedDone, processing, queued, waiting, error]
   const filteredJobs = filterPendingBuckets(filter, buckets)
+  const empty = pendingJobsRevision() > 0 && filteredJobs.length === 0
   return (
-    <div className={styles.PendingPanelWrapper}>
-      <FlexRow gap={4} pb={8}>
-        <IconPhoto stroke={1.5} /> Image queue
-      </FlexRow>
+    <>
       <FlexRow
         gap={4}
         style={{
@@ -96,8 +109,8 @@ export default function PendingPanel() {
         </FlexRow>
       </FlexRow>
       <div className={styles.PendingImagesContainer} style={{}}>
-        {filteredJobs.length === 0 && <PendingTips />}
-        {filteredJobs.length === 0 && (
+        {empty && <PendingTips />}
+        {empty && (
           <div className={styles.NoRequests}>
             <IconPhotoOff size={36} stroke={1} />
             You have no pending image requests. Why not create something?
@@ -142,6 +155,6 @@ export default function PendingPanel() {
           />
         )}
       </div>
-    </div>
+    </>
   )
 }

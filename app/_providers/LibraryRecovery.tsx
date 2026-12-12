@@ -1,5 +1,12 @@
 'use client'
-import { ReactNode, useEffect, useState, useSyncExternalStore } from 'react'
+import {
+  createContext,
+  ReactNode,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore
+} from 'react'
 import { browserStorage, SELECTION_KEY } from 'app/_backup/platform'
 
 type Startup = 'ready' | 'recovering' | 'failed'
@@ -14,8 +21,21 @@ function checkJournal(): Startup {
   }
 }
 
-// The server can render navigation, but only the browser can safely mount
-// the library. Later transitions are handled by BackupActivityGuard.
+// Render public markup during prerendering and hydration. Only consumers of
+// browser data wait for the journal check (and any interrupted restore).
+const LibraryReady = createContext(false)
+export const useLibraryReady = () => useContext(LibraryReady)
+
+export function LibraryContent({
+  children,
+  fallback = null
+}: {
+  children: ReactNode
+  fallback?: ReactNode
+}) {
+  return useLibraryReady() ? children : fallback
+}
+
 const subscribe = () => () => {}
 
 export default function LibraryRecovery({ children }: { children: ReactNode }) {
@@ -42,8 +62,13 @@ export default function LibraryRecovery({ children }: { children: ReactNode }) {
     }
   }, [status])
 
-  if (status === null) return null
-  if (status === 'ready') return children
+  if (status === null || status === 'ready') {
+    return (
+      <LibraryReady.Provider value={status === 'ready'}>
+        {children}
+      </LibraryReady.Provider>
+    )
+  }
   return (
     <div role="status" className="mt-[var(--headerNav-height)] p-6">
       {status === 'failed'
