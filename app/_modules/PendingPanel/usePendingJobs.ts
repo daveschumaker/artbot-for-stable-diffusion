@@ -121,7 +121,13 @@ export default function usePendingJobs() {
       lastRevision.current = pendingJobsRevision()
       const newJobs = getAllPendingJobs()
 
-      const fieldsToCheck = ['jobId', 'jobStatus', 'wait_time']
+      const fieldsToCheck = [
+        'jobId',
+        'jobStatus',
+        'wait_time',
+        'queue_position',
+        'is_possible'
+      ]
 
       if (haveRelevantFieldsChanged(pendingJobs, newJobs, fieldsToCheck)) {
         setPendingJobs(newJobs)

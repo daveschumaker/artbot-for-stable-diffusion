@@ -160,6 +160,36 @@ export const setPendingJob = (pendingJob: IPendingJob) => {
   pendingJobs[jobId] = cloneDeep(pendingJob)
 }
 
+// Requests contain records, arrays and primitives. Treat other structured-clone
+// types conservatively so that a changed opaque value always reaches the cache.
+function sameRequestData(a: any, b: any): boolean {
+  if (Object.is(a, b)) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length)
+      return false
+  } else if (
+    Object.prototype.toString.call(a) !== '[object Object]' ||
+    Object.prototype.toString.call(b) !== '[object Object]'
+  ) {
+    return false
+  }
+  const keys = Object.keys(a)
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(b, key) &&
+        sameRequestData(a[key], b[key])
+    )
+  )
+}
+
+export const refreshPolledBatch = (row: IPendingJob) => {
+  if (row.jobId && !sameRequestData(pendingJobs[row.jobId], row))
+    setPendingJob(row)
+}
+
 // Handles updating jobId in both database and in-memory cache.
 export const updatePendingJobV2 = (pendingJob: IPendingJob) => {
   if (!pendingJob || !pendingJob.jobId) {
