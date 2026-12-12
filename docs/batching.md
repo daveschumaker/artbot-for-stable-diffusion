@@ -77,6 +77,9 @@ copying the finished image loads the full gallery record by generation ID.
 `app/_utils/batchJobs.ts`. `checkCurrentJob` hands batch rows to it.
 
 1. `/check` updates progress. A batch reports counts such as `processing: 3`.
+   Each batch `/check`, `/status` and cancellation `DELETE` attempt has a
+   30-second deadline through the response body. A timeout leaves the request
+   available for another poll. Pending cancellation retries the same Horde ID.
 2. `/status` returns every generation finished so far. It is fetched when the
    request is done or faulted, and at most every 15 seconds while images are
    still arriving (the Horde allows 10 status calls a minute per request).

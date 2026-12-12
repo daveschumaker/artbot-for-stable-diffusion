@@ -6,7 +6,8 @@ import { clientHeader, getApiHostServer } from 'app/_utils/appUtils'
  * null if it couldn't be read.
  */
 export const deletePendingJobFromApi = async (
-  jobId: string
+  jobId: string,
+  signal?: AbortSignal
 ): Promise<{ success: boolean; data?: any; status?: number }> => {
   if (!jobId) {
     return {
@@ -19,6 +20,7 @@ export const deletePendingJobFromApi = async (
       `${getApiHostServer()}/api/v2/generate/status/${jobId}`,
       {
         method: 'DELETE',
+        signal,
         headers: {
           'Client-Agent': clientHeader()
         }
