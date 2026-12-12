@@ -1246,6 +1246,88 @@ describe('batched image requests', () => {
       expect(horde.deletes).toEqual(['horde-1'])
     })
 
+    it.each([
+      ['check', 'headers'],
+      ['check', 'body'],
+      ['status', 'headers'],
+      ['status', 'body'],
+      ['DELETE', 'headers'],
+      ['DELETE', 'body']
+    ])(
+      'recovers after stalled %s %s without resubmitting',
+      async (operation, phase) => {
+        await submitBatch(2)
+        await queue({ numImages: 2 })
+        await submitAll()
+        horde.finishAll('horde-1')
+        horde.finishAll('horde-2')
+        const original = horde.fetch.getMockImplementation()!
+        const schedule = global.setTimeout
+        jest
+          .spyOn(global, 'setTimeout')
+          .mockImplementation(((
+            callback: any,
+            delay?: number,
+            ...args: any[]
+          ) =>
+            schedule(
+              callback,
+              delay === 30000 ? 20 : delay,
+              ...args
+            )) as typeof setTimeout)
+        let aborted = false
+        horde.fetch.mockImplementation(async (url, options) => {
+          const result = await original(url, options)
+          const endpoint =
+            options?.method === 'DELETE' ? 'DELETE' : url.split('/').at(-2)
+          if (aborted || !url.endsWith('/horde-1') || endpoint !== operation)
+            return result
+          const stall = () =>
+            new Promise((_resolve, reject) => {
+              options.signal.addEventListener(
+                'abort',
+                () => {
+                  aborted = true
+                  reject(new DOMException('Timed out', 'AbortError'))
+                },
+                { once: true }
+              )
+            })
+          return phase === 'headers' ? stall() : { ...result, json: stall }
+        })
+        if (operation === 'DELETE') {
+          await app.batchJobs.cancelPendingJob(
+            app.cache.getPendingJob('horde-1')
+          )
+          expect(app.cache.getPendingJob('horde-1').batchCancelRequested).toBe(
+            true
+          )
+        }
+        await app.controller.fetchPendingImageJobs()
+        await app.controller.checkMultiPendingJobs()
+        expect(aborted).toBe(true)
+        expect(
+          (await savedImages()).map((row: any) => row.hordeRequestId)
+        ).toEqual(['horde-2', 'horde-2'])
+        app.dexie.close()
+        jest.resetModules()
+        app = load()
+        stubBrowserImageHelpers()
+        await app.cache.initLoadPendingJobsFromDb()
+        await poll()
+        expect((await savedImages()).map((row: any) => row.jobId)).toEqual([
+          'horde-1-img-0',
+          'horde-1-img-1',
+          'horde-2-img-0',
+          'horde-2-img-1'
+        ])
+        expect(app.cache.getPendingJob('horde-1')).toBeUndefined()
+        expect(horde.submissions).toHaveLength(2)
+        if (operation === 'DELETE')
+          expect(horde.deletes).toEqual(['horde-1', 'horde-1'])
+      }
+    )
+
     it('releases a stalled body read and saves the following generation', async () => {
       await submitBatch(3)
       horde.finish('horde-1', 2)

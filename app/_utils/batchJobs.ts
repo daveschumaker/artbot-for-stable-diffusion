@@ -176,8 +176,21 @@ const latest = (job: any) => {
   return cached && cached.id === job.id ? cached : { ...job }
 }
 
+async function withBatchDeadline<T>(
+  request: (signal: AbortSignal) => Promise<T>
+) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 30000)
+  try {
+    return await request(controller.signal)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 const fetchStatus = async (
-  requestId: string
+  requestId: string,
+  signal: AbortSignal
 ): Promise<{ ok: true; data: HordeStatus } | { ok: false; status: string }> => {
   if (Date.now() < statusCooldownUntil) {
     return { ok: false, status: 'API_COOLDOWN' }
@@ -188,6 +201,7 @@ const fetchStatus = async (
       `${getApiHostServer()}/api/v2/generate/status/${requestId}`,
       {
         method: 'GET',
+        signal,
         headers: {
           'Content-Type': 'application/json',
           'Client-Agent': clientHeader()
@@ -512,7 +526,9 @@ export const checkBatchJob = async (snapshot: any) => {
   const check =
     snapshot.batchCancelStatus || snapshot.batchCancelRequested
       ? undefined
-      : await checkImageStatus(snapshot.jobId, { cacheNotFound: false })
+      : await withBatchDeadline((signal) =>
+          checkImageStatus(snapshot.jobId, { cacheNotFound: false, signal })
+        )
 
   return withBatchLock(snapshot.id, async () => {
     if (backupBusy()) return { success: false }
@@ -602,7 +618,9 @@ const applyBatchCheck = async (
   if (started === undefined) return { newImage: false }
   job.batchStatusFetchedAt = started
   setPendingJob(job)
-  const status = await fetchStatus(requestId)
+  const status = await withBatchDeadline((signal) =>
+    fetchStatus(requestId, signal)
+  )
   if (!status.ok) {
     if (status.status === 'NOT_FOUND') return handleNotFound(latest(job))
     return { newImage: false }
@@ -693,7 +711,9 @@ const cancelAcknowledgedBatch = async (job: any, allowDiscard: boolean) => {
   setPendingJob({ ...current, ...intent })
   const library = db.name
   const key = receiptKey(library, job)
-  const { success, data, status } = await deletePendingJobFromApi(job.jobId)
+  const { success, data, status } = await withBatchDeadline((signal) =>
+    deletePendingJobFromApi(job.jobId, signal)
+  )
   if (
     status === 404 &&
     db.name === library &&
