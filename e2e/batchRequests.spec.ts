@@ -128,13 +128,14 @@ const completedIds = (page: Page) =>
 const enableBatching = async (page: Page) => {
   await page.goto('/artbot/settings?panel=generation')
   const toggle = page.getByLabel('Batch image requests', { exact: true })
+  // The generation panel loads separately from the Settings shell.
+  await toggle.waitFor()
   await expect(toggle).not.toBeChecked()
   await toggle.click()
   await expect(toggle).toBeChecked()
   await page.reload()
-  await expect(
-    page.getByLabel('Batch image requests', { exact: true })
-  ).toBeChecked()
+  await toggle.waitFor()
+  await expect(toggle).toBeChecked()
 }
 
 const requestImages = async (page: Page, prompt: string, count: number) => {
