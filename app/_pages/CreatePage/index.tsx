@@ -43,7 +43,7 @@ import TargetWorker from './TargetWorker'
 
 const defaultState: DefaultPromptInput = new DefaultPromptInput()
 
-const CreatePage = ({ className }: any) => {
+const CreatePage = ({ className }: { className: string }) => {
   const [actionPanelVisible, setActionPanelVisible] = useState(true)
   const actionPanelRef = useRef<HTMLDivElement>(null)
   const [hasError] = useState(false)
