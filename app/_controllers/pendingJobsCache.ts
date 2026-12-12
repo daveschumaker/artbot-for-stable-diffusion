@@ -43,6 +43,8 @@ interface IPendingJobs {
 }
 
 let pendingJobs: IPendingJobs = {}
+let revision = 0
+export const pendingJobsRevision = () => revision
 
 const logDebug = (message: string, obj?: any) => {
   if (typeof window !== 'undefined' && window.DEBUG_PENDING_JOBS) {
@@ -83,6 +85,7 @@ export const initLoadPendingJobsFromDb = async () => {
   const jobs = await allPendingJobs()
   logDebug('initLoadPendingJobsFromDb', jobs)
 
+  revision++
   jobs.forEach((job: any) => {
     pendingJobs[job.jobId] = job
   })
@@ -106,6 +109,7 @@ export const refreshPendingJobFromDb = async (
     return
   }
 
+  revision++
   if (cachedJobId && (!row || row.jobId !== cachedJobId)) {
     delete pendingJobs[cachedJobId]
   }
@@ -115,6 +119,7 @@ export const refreshPendingJobFromDb = async (
 }
 
 export const deletePendingJobs = async (status?: any) => {
+  revision++
   if (status) {
     const jobs = { ...pendingJobs }
     for (const key in jobs) {
@@ -128,6 +133,7 @@ export const deletePendingJobs = async (status?: any) => {
 }
 
 export const deletePendingJob = async (jobId: string) => {
+  revision++
   delete pendingJobs[jobId]
   await deletePendingJobFromDb(jobId)
 }
@@ -137,13 +143,10 @@ export const getPendingJob = (jobId: string) => {
 }
 
 export const getAllPendingJobs = (status?: JobStatus): Array<any> => {
-  const jobsArray = Object.values(pendingJobs).map((job) => cloneDeep(job))
-
-  if (status) {
-    return jobsArray.filter((job) => job?.jobStatus === status)
-  }
-
-  return jobsArray
+  const jobs = Object.values(pendingJobs)
+  return (status ? jobs.filter((job) => job.jobStatus === status) : jobs).map(
+    (job) => cloneDeep(job)
+  )
 }
 
 export const setPendingJob = (pendingJob: IPendingJob) => {
@@ -153,6 +156,7 @@ export const setPendingJob = (pendingJob: IPendingJob) => {
 
   logDebug('setPendingJob', pendingJob)
   const { jobId } = pendingJob
+  revision++
   pendingJobs[jobId] = cloneDeep(pendingJob)
 }
 
@@ -166,6 +170,7 @@ export const updatePendingJobV2 = (pendingJob: IPendingJob) => {
   logDebug('updatePendingJobV2', pendingJob)
 
   if (pendingJobs[jobId]) {
+    revision++
     pendingJobs[jobId] = cloneDeep(pendingJob)
 
     return updatePendingJobInDexie(pendingJob.id, Object.assign({}, pendingJob))
@@ -178,12 +183,14 @@ export const updatePendingJobProperties = (
 ) => {
   if (pendingJobs[jobId]) {
     const updated = { ...pendingJobs[jobId], ...updateObject }
+    revision++
     pendingJobs[jobId] = cloneDeep(updated)
   }
 }
 
 export const updatePendingJobId = (oldId: string = '', newId: string) => {
   if (oldId && newId && pendingJobs[oldId]) {
+    revision++
     pendingJobs[newId] = cloneDeep(pendingJobs[oldId])
     pendingJobs[newId].jobId = newId
     delete pendingJobs[oldId]
@@ -199,6 +206,7 @@ export const failWaitingSiblingsInCache = (
       job.parentJobId === parentJobId &&
       job.jobStatus === JobStatus.Waiting
     ) {
+      revision++
       job.jobStatus = JobStatus.Error
       job.errorMessage = errorMessage
     }

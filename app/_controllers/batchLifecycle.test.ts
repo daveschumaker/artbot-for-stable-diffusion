@@ -1212,6 +1212,102 @@ describe('batched image requests', () => {
       expect(await savedImages()).toHaveLength(1)
     })
 
+    it('recovers the final DELETE receipt after its first IndexedDB write fails and the page reloads', async () => {
+      await submitBatch(3)
+      horde.finish('horde-1', 1)
+      const update = app.dexie.pending.update.bind(app.dexie.pending)
+      const failed = jest
+        .spyOn(app.dexie.pending, 'update')
+        .mockImplementation((...args: any[]) => {
+          if (args[1].batchCancelStatus)
+            throw new DOMException('Full', 'QuotaExceededError')
+          return update(...args)
+        })
+      await app.batchJobs.cancelPendingJob(app.cache.getPendingJob('horde-1'))
+      failed.mockRestore()
+      expect(
+        Object.keys(localStorage).some((k) =>
+          k.startsWith('ArtBotBatchCancellation:')
+        )
+      ).toBe(true)
+      horde.requests.get('horde-1')!.gone = true
+      jest.resetModules()
+      app = load()
+      stubBrowserImageHelpers()
+      await app.cache.initLoadPendingJobsFromDb()
+      await poll()
+      expect(await savedImages()).toHaveLength(1)
+      expect(horde.deletes).toEqual(['horde-1'])
+      expect(
+        Object.keys(localStorage).some((k) =>
+          k.startsWith('ArtBotBatchCancellation:')
+        )
+      ).toBe(false)
+    })
+
+    it('uses the committed per-image checkpoint when the next session gets a 404', async () => {
+      await submitBatch(3)
+      const owner = app.cache.getPendingJob('horde-1')
+      const image = {
+        jobId: 'generation',
+        hordeRequestId: owner.jobId,
+        kudos: 7,
+        models: [],
+        thumbnail: 'thumb'
+      }
+      await app.database.saveBatchImageAndCard(owner, image)
+      await app.database.saveBatchImageAndCard(owner, image)
+      expect(await app.dexie.pending.get(owner.id)).toMatchObject({
+        batchSavedIds: ['generation'],
+        batchKudosAssigned: 7
+      })
+      horde.requests.get('horde-1')!.gone = true
+      await app.cache.deletePendingJobs()
+      await app.cache.initLoadPendingJobsFromDb()
+      await poll()
+      expect(app.cache.getPendingJob('horde-1')).toMatchObject({
+        jobStatus: JobStatus.Error,
+        batchSize: 2
+      })
+    })
+
+    it('backs off expired download URLs across polls and reloads', async () => {
+      await submitBatch(3)
+      horde.finishAll('horde-1')
+      mockImages.validUrls = new Set()
+      await app.batchJobs.cancelPendingJob(app.cache.getPendingJob('horde-1'))
+      await app.cache.deletePendingJobs()
+      await app.cache.initLoadPendingJobsFromDb()
+      const job = app.cache.getPendingJob('horde-1')
+      const writes = jest.spyOn(app.dexie.pending, 'update')
+      for (let i = 0; i < 10; i++) await app.batchJobs.checkBatchJob(job)
+      expect(writes).not.toHaveBeenCalled()
+      expect(horde.deletes).toHaveLength(1)
+      mockImages.validUrls = null
+      await poll()
+      expect(await savedImages()).toHaveLength(3)
+    })
+
+    it.each([true, false])(
+      'honors repeated POST rate limits before success (batching=%s)',
+      async (enabled) => {
+        app.AppSettings.set('batchImageRequests', enabled)
+        await queue({ numImages: 1 })
+        for (let i = 0; i < 8; i++) {
+          horde.fetch.mockResolvedValueOnce(response(429, {}))
+          await app.controller.createImageJobs()
+          const calls = horde.fetch.mock.calls.length
+          await app.controller.fetchPendingImageJobs()
+          await app.controller.createImageJobs()
+          expect(horde.fetch).toHaveBeenCalledTimes(calls)
+          expect(allCached()[0].jobStatus).toBe(JobStatus.Waiting)
+          advance(61000)
+        }
+        await submitAll()
+        expect(horde.submissions).toHaveLength(1)
+      }
+    )
+
     it('resumes a cancelled batch from the stored DELETE response after quota recovery', async () => {
       await submitBatch(3)
       horde.finish('horde-1', 2)

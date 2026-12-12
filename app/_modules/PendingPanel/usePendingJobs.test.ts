@@ -2,11 +2,15 @@
 import { act, renderHook } from '@testing-library/react'
 import { JobStatus } from '_types'
 import { batchRecoveryLabel } from 'app/_utils/batchRequests'
-import { getAllPendingJobs } from 'app/_controllers/pendingJobsCache'
+import {
+  getAllPendingJobs,
+  pendingJobsRevision
+} from 'app/_controllers/pendingJobsCache'
 import usePendingJobs from './usePendingJobs'
 
 jest.mock('app/_controllers/pendingJobsCache', () => ({
-  getAllPendingJobs: jest.fn()
+  getAllPendingJobs: jest.fn(),
+  pendingJobsRevision: jest.fn()
 }))
 
 it('refreshes the mounted panel across cancellation, saving and expiry', () => {
@@ -18,7 +22,9 @@ it('refreshes the mounted panel across cancellation, saving and expiry', () => {
     wait_time: 1,
     batchSize: 2
   }
+  let revision = 0
   const tick = (changes: object) => {
+    jest.mocked(pendingJobsRevision).mockReturnValue(++revision)
     jest.mocked(getAllPendingJobs).mockReturnValue([{ ...row, ...changes }])
     act(() => {
       jest.advanceTimersByTime(250)
@@ -37,6 +43,11 @@ it('refreshes the mounted panel across cancellation, saving and expiry', () => {
       jobStatus: JobStatus.Error,
       batchCancelRequested: true
     })
+    const reads = jest.mocked(getAllPendingJobs).mock.calls.length
+    act(() => {
+      jest.advanceTimersByTime(1000)
+    })
+    expect(getAllPendingJobs).toHaveBeenCalledTimes(reads)
     expect(expired.batchCancelRequested).toBe(true)
     expect(batchRecoveryLabel(expired)).toBeUndefined()
   } finally {

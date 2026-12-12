@@ -46,7 +46,8 @@ import { checkBatchJob } from './batchJobs'
 
 // Dynamically change fetch interval
 // (e.g., in cases where there are too many parallel requests)
-let FETCH_INTERVAL_SEC = CREATE_NEW_JOB_INTERVAL
+let submissionDelay = CREATE_NEW_JOB_INTERVAL
+let nextSubmissionAt = 0
 
 const checkImageJob = async (jobId: string): Promise<CheckImage> => {
   if (!jobId || !jobId?.trim()) {
@@ -98,7 +99,11 @@ export const isSubmittingJob = (id: number) => submittingJobIds.has(id)
  * pile up claims, for example behind a long database export.
  */
 export const sendJobToApi = async (imageParams: CreateImageJob) => {
-  if (!imageParams || submittingJobIds.has(imageParams.id)) {
+  if (
+    !imageParams ||
+    Date.now() < nextSubmissionAt ||
+    submittingJobIds.has(imageParams.id)
+  ) {
     return
   }
 
@@ -150,10 +155,12 @@ const submitJob = async (imageParams: CreateImageJob) => {
     const data = await createNewImage(imageParams)
     const { success, jobId, status, message = '' } = data || {}
 
-    const rateLimited =
-      !success && status === 'MAX_REQUEST_LIMIT' && FETCH_INTERVAL_SEC < 15000
+    const rateLimited = !success && status === 'MAX_REQUEST_LIMIT'
     if (rateLimited || (!success && !jobId && !status)) {
-      if (rateLimited) FETCH_INTERVAL_SEC += 1000
+      if (rateLimited) {
+        submissionDelay = Math.min(60000, submissionDelay * 2)
+        nextSubmissionAt = Date.now() + submissionDelay
+      }
       if (isBatchRequest(imageParams)) {
         await rejectBatch()
       } else {
@@ -165,7 +172,8 @@ const submitJob = async (imageParams: CreateImageJob) => {
 
     // Success! jobId has changed.
     if (success && jobId) {
-      FETCH_INTERVAL_SEC = CREATE_NEW_JOB_INTERVAL
+      if (Date.now() >= nextSubmissionAt)
+        submissionDelay = CREATE_NEW_JOB_INTERVAL
 
       if (isBatchRequest(imageParams)) {
         // From this point on only local recovery or polling may be retried.

@@ -12,7 +12,11 @@ import {
   MAX_CONCURRENT_JOBS_USER,
   POLL_COMPLETED_JOBS_INTERVAL
 } from '_constants'
-import { getAllPendingJobs, refreshPendingJobFromDb } from './pendingJobsCache'
+import {
+  getAllPendingJobs,
+  pendingJobsRevision,
+  refreshPendingJobFromDb
+} from './pendingJobsCache'
 import { failStaleRequestedJobs } from 'app/_utils/db'
 import AppSettings from 'app/_data-models/AppSettings'
 import { userInfoStore } from 'app/_store/userStore'
@@ -44,6 +48,7 @@ const getProcessingOrQueuedJobs = (jobs: any[]): any[] => {
 }
 
 let lastRecovery = 0
+let snapshotRevision = -1
 export const fetchPendingImageJobs = async () => {
   if (Date.now() - lastRecovery > 10000 && isAppActive()) {
     lastRecovery = Date.now()
@@ -56,7 +61,10 @@ export const fetchPendingImageJobs = async () => {
       logDebug('Claim recovery deferred', error)
     }
   }
-  pendingJobs = [...getAllPendingJobs()]
+  if (snapshotRevision !== pendingJobsRevision()) {
+    snapshotRevision = pendingJobsRevision()
+    pendingJobs = getAllPendingJobs()
+  }
 }
 
 export const checkMultiPendingJobs = async () => {

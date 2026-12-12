@@ -1,0 +1,98 @@
+diff --git a/app/_pages/PendingPage/PendingItem/index.tsx b/app/_pages/PendingPage/PendingItem/index.tsx
+index 25044330..e4bb6329 100644
+--- a/app/_pages/PendingPage/PendingItem/index.tsx
++++ b/app/_pages/PendingPage/PendingItem/index.tsx
+@@ -16,4 +16,5 @@ import { MODEL_LIMITED_BY_WORKERS, RATE_IMAGE_CUTOFF_SEC } from '_constants'
+ import DisplayRawData from 'app/_components/DisplayRawData'
+ import { copyEditPrompt } from 'app/_controllers/imageDetailsCommon'
++import { getImageDetails } from 'app/_utils/db'
+ import {
+   deletePendingJob,
+@@ -101,6 +102,9 @@ const PendingItem = memo(
+     }
+
+-    const handleCopyPromptClick = (imageDetails: any) => {
+-      copyEditPrompt(imageDetails)
++    const handleCopyPromptClick = async (imageDetails: any) => {
++      const source = imageDetails.hordeRequestId && imageDetails.jobStatus === JobStatus.Done
++        ? await getImageDetails(imageDetails.jobId) : imageDetails
++      if (!source) return
++      await copyEditPrompt(source)
+       router.push(`/create?edit=true`)
+     }
+diff --git a/app/_pages/PendingPage/index.tsx b/app/_pages/PendingPage/index.tsx
+index 708aba3e..0f8d25bf 100644
+--- a/app/_pages/PendingPage/index.tsx
++++ b/app/_pages/PendingPage/index.tsx
+@@ -162,8 +162,5 @@ const PendingPage = () => {
+     }
+
+-    if (done.length === 0) {
+-      await deleteDoneFromPending()
+-      return
+-    }
++    if (done.length === 0) return
+
+     for (const idx in done) {
+diff --git a/app/_pages/PendingPage/usePendingImageModal.tsx b/app/_pages/PendingPage/usePendingImageModal.tsx
+index a8af93bd..b5e18aca 100644
+--- a/app/_pages/PendingPage/usePendingImageModal.tsx
++++ b/app/_pages/PendingPage/usePendingImageModal.tsx
+@@ -1,4 +1,5 @@
+ import { useModal } from '@ebay/nice-modal-react'
+ import ImageModal from 'app/_modules/ImageModal'
++import { getImageDetails } from 'app/_utils/db'
+ import { useCallback, useEffect, useState } from 'react'
+ import { setImageDetailsModalOpen } from 'app/_store/appStore'
+@@ -8,9 +9,11 @@ const usePendingImageModal = () => {
+   const [imageIdx, setImageIdx] = useState(0)
+   const [imagesList, setImagesList] = useState<any[]>([])
+-  const [imageDetails, setImageDetails] = useState(null)
++  const [selectedCard, setSelectedCard] = useState<any>(null)
++  const [imageDetails, setImageDetails] = useState<any>(null)
+
+   const handleClose = () => {
+     setImageIdx(0)
+     setImagesList([])
++    setSelectedCard(null)
+     setImageDetails(null)
+     setImageDetailsModalOpen(false)
+@@ -28,5 +31,5 @@ const usePendingImageModal = () => {
+
+     setImageIdx(newIdx)
+-    setImageDetails(imagesList[newIdx])
++    setSelectedCard(imagesList[newIdx])
+   }, [imageIdx, imagesList])
+
+@@ -42,5 +45,5 @@ const usePendingImageModal = () => {
+
+     setImageIdx(newIdx)
+-    setImageDetails(imagesList[newIdx])
++    setSelectedCard(imagesList[newIdx])
+   }, [imageIdx, imagesList])
+
+@@ -58,9 +61,23 @@ const usePendingImageModal = () => {
+       if (item.jobId === jobId) {
+         setImageIdx(i)
+-        setImageDetails(item)
++        setSelectedCard(item)
+       }
+     })
+   }
+
++  useEffect(() => {
++    if (!selectedCard?.hordeRequestId) {
++      setImageDetails(selectedCard)
++      return
++    }
++    let active = true
++    getImageDetails(selectedCard.jobId).then((image) => {
++      if (active) setImageDetails(image)
++    })
++    return () => {
++      active = false
++    }
++  }, [selectedCard])
++
+   const loadModal = useCallback(() => {
+     if (!imageDetails) return

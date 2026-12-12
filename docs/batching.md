@@ -114,6 +114,10 @@ the library lock.
 Before rolling back to a build without batching support, finish or cancel
 in-flight batches and let their images save. The older client can display
 completed rows but cannot collect every generation of an active batch.
+The unpatched legacy Pending page also expects the full output on its card.
+Prepare the rollback build with the reader patch in the upgrade regression
+guide before enabling batching. It resolves previews and copied settings
+from the gallery and does not rewrite the library.
 
 ## Tests
 

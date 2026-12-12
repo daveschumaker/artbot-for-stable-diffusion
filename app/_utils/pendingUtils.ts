@@ -16,6 +16,8 @@ const BATCH_FIELDS = [
   'batchFailures',
   'batchKudosAssigned',
   'batchStatusFetchedAt',
+  'batchDownloadRetryDelay',
+  'batchDownloadRetryAt',
   'batchCancelStatus',
   'batchCancelRequested',
   'batchCancelRetryAt',

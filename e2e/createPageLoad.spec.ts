@@ -29,6 +29,37 @@ for (let run = 1; run <= 8; run++) {
   })
 }
 
+test('a delayed enqueue preserves a newer draft with batching off', async ({
+  page
+}) => {
+  await mockBackend(page)
+  await page.goto('/artbot/create')
+  const prompt = page.getByPlaceholder('Describe your image')
+  await prompt.fill('submitted prompt')
+  await page.evaluate(() => {
+    const db = (window as any)._artbotDb
+    const original = db.pending.add.bind(db.pending)
+    db.pending.add = async (...args: any[]) => {
+      await db.constructor.waitFor(
+        new Promise((resolve) => {
+          ;(window as any).finishEnqueue = resolve
+        })
+      )
+      return original(...args)
+    }
+  })
+  await page.getByTitle('Create new image').first().click()
+  await page.waitForFunction(
+    () => typeof (window as any).finishEnqueue === 'function'
+  )
+  await prompt.fill('my next draft')
+  await page.evaluate(() => (window as any).finishEnqueue())
+  await expect(
+    page.getByText('Image requested!', { exact: true }).first()
+  ).toBeVisible()
+  await expect(prompt).toHaveValue('my next draft')
+})
+
 test('the fields are usable once the saved input has loaded', async ({
   page
 }) => {

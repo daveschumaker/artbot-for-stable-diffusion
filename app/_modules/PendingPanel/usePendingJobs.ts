@@ -1,5 +1,8 @@
-import { getAllPendingJobs } from 'app/_controllers/pendingJobsCache'
-import { useEffect, useState } from 'react'
+import {
+  getAllPendingJobs,
+  pendingJobsRevision
+} from 'app/_controllers/pendingJobsCache'
+import { useEffect, useRef, useState } from 'react'
 import { JobStatus } from '_types'
 import { batchRecoveryLabel } from 'app/_utils/batchRequests'
 
@@ -29,6 +32,7 @@ function haveRelevantFieldsChanged(
 }
 
 export default function usePendingJobs() {
+  const lastRevision = useRef(-1)
   // Job Buckets
   const [pendingJobs, setPendingJobs] = useState<any[]>([])
   const [done, setDone] = useState<any[]>([])
@@ -113,6 +117,8 @@ export default function usePendingJobs() {
   // Only update state if a field has actually changed.
   useEffect(() => {
     const interval = setInterval(() => {
+      if (lastRevision.current === pendingJobsRevision()) return
+      lastRevision.current = pendingJobsRevision()
       const newJobs = getAllPendingJobs()
 
       const fieldsToCheck = ['jobId', 'jobStatus', 'wait_time']

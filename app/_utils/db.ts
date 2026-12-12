@@ -706,13 +706,32 @@ export const addPendingJobToDexie = async (jobDetails: CreateImageRequest) => {
 }
 
 /** Commit the full gallery image and its lightweight Pending card together. */
-export const saveBatchImageAndCard = (image: Record<string, any>) =>
+export const saveBatchImageAndCard = (
+  owner: { id: number; jobId: string },
+  image: Record<string, any>
+) =>
   db.transaction('rw', db.completed, db.pending, async () => {
     const existing = await db.completed
       .where('jobId')
       .equals(image.jobId)
       .first()
+    const request = await db.pending.get(owner.id)
+    if (
+      !request ||
+      request.jobId !== owner.jobId ||
+      ![JobStatus.Queued, JobStatus.Processing].includes(request.jobStatus)
+    )
+      throw new Error('Batch is no longer active')
     if (!existing) await db.completed.put(image)
+    const ids: string[] = request.batchSavedIds ?? []
+    if (!ids.includes(image.jobId)) {
+      await db.pending.update(owner.id, {
+        batchSavedIds: [...ids, image.jobId],
+        batchKudosAssigned:
+          (Number(request.batchKudosAssigned) || 0) +
+          (Number((existing ?? image).kudos) || 0)
+      })
+    }
     const card = await db.pending.where('jobId').equals(image.jobId).first()
     if (card) return card
     const {
