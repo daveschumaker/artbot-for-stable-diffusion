@@ -67,7 +67,9 @@ favorites and the cross-tab duplicate check all keep working on one image per
 normally.
 
 Each saved batch image and its Done card commit in the same IndexedDB
-transaction. The card holds the thumbnail and display metadata. Previewing or
+transaction, along with the request’s saved generation ID and assigned kudos.
+A restart followed by a 404 can therefore count exactly how many images remain.
+The card holds the thumbnail and display metadata. Previewing or
 copying the finished image loads the full gallery record by generation ID.
 
 ## Lifecycle
@@ -95,7 +97,11 @@ copying the finished image loads the full gallery record by generation ID.
    offer Retry. If DELETE fails, the queue retains the cancellation and retries
    after 5 seconds, doubling the interval up to one minute. After a confirmed
    cancellation, ArtBot stores the returned image URLs on the pending row and
-   resumes saving them after reload or storage recovery. Cancelling that row
+   resumes saving them after reload or storage recovery. A library-scoped
+   local storage receipt bridges an interrupted IndexedDB write. If neither
+   copy survives and the Horde returns 404, Pending shows the unresolved result.
+   Unavailable final download URLs back off from five seconds to one minute.
+   Cancelling that row
    again offers to discard the remaining images. Clearing pending jobs uses
    the same recovery path for queued batches and leaves processing jobs alone.
 

@@ -1245,6 +1245,21 @@ describe('batched image requests', () => {
       ).toBe(false)
     })
 
+    it('keeps an unresolved cancellation visible and retries only missing images', async () => {
+      await submitBatch(3)
+      horde.finish('horde-1', 1)
+      await poll()
+      advance(61000)
+      horde.requests.get('horde-1')!.gone = true
+      await app.batchJobs.cancelPendingJob(app.cache.getPendingJob('horde-1'))
+      expect(app.cache.getPendingJob('horde-1')).toMatchObject({
+        jobStatus: JobStatus.Error,
+        batchSize: 2,
+        errorMessage: expect.stringContaining("couldn't confirm")
+      })
+      expect(await savedImages()).toHaveLength(1)
+    })
+
     it('uses the committed per-image checkpoint when the next session gets a 404', async () => {
       await submitBatch(3)
       const owner = app.cache.getPendingJob('horde-1')

@@ -681,9 +681,14 @@ const cancelAcknowledgedBatch = async (job: any, allowDiscard: boolean) => {
   }
   await updatePendingJobInDexie(job.id, intent)
   setPendingJob({ ...current, ...intent })
-  const key = receiptKey(db.name, job)
+  const library = db.name
+  const key = receiptKey(library, job)
   const { success, data, status } = await deletePendingJobFromApi(job.jobId)
-  if (status === 404 && Date.now() - job.timestamp > NOT_FOUND_GRACE_MS) {
+  if (
+    status === 404 &&
+    db.name === library &&
+    Date.now() - job.timestamp > NOT_FOUND_GRACE_MS
+  ) {
     await finishRequest(
       { ...latest(job), batchCancelRequested: false },
       requestedImageCount(job),
@@ -700,6 +705,7 @@ const cancelAcknowledgedBatch = async (job: any, allowDiscard: boolean) => {
   } catch {
     /* Try IndexedDB even when localStorage is full. */
   }
+  if (db.name !== library) return { success: false }
   const cancelled = {
     ...latest(job),
     batchCancelRequested: false,
