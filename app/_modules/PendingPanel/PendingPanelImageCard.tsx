@@ -23,7 +23,7 @@ import {
   updatePendingJobV2
 } from 'app/_controllers/pendingJobsCache'
 import { cancelPendingJob } from 'app/_utils/batchJobs'
-import { isBatchRequest } from 'app/_utils/batchRequests'
+import { batchRecoveryLabel, isBatchRequest } from 'app/_utils/batchRequests'
 import {
   IconAlertTriangle,
   IconHeart,
@@ -46,6 +46,7 @@ const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
 
   const [imageSrc, setImageSrc] = useState<string | undefined>()
 
+  const recoveryLabel = batchRecoveryLabel(imageJob)
   const serverHasJob =
     imageJob.jobStatus === JobStatus.Queued ||
     imageJob.jobStatus === JobStatus.Processing ||
@@ -198,13 +199,14 @@ const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
         )}
         {imageJob.jobStatus !== JobStatus.Done && (
           <div className={styles.ImageStatus}>
-            {imageJob.jobStatus === JobStatus.Waiting && (
+            {recoveryLabel && <div role="status">{recoveryLabel}</div>}
+            {!recoveryLabel && imageJob.jobStatus === JobStatus.Waiting && (
               <div>Preparing image request...</div>
             )}
-            {imageJob.jobStatus === JobStatus.Requested && (
+            {!recoveryLabel && imageJob.jobStatus === JobStatus.Requested && (
               <>Job requested...</>
             )}
-            {imageJob.jobStatus === JobStatus.Queued && (
+            {!recoveryLabel && imageJob.jobStatus === JobStatus.Queued && (
               <>
                 <div>
                   Job queued...{' '}
@@ -218,7 +220,7 @@ const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
                 )}
               </>
             )}
-            {imageJob.jobStatus === JobStatus.Processing && (
+            {!recoveryLabel && imageJob.jobStatus === JobStatus.Processing && (
               <>
                 <div>
                   Processing...{' '}
@@ -242,7 +244,8 @@ const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
                 <div className="px-2 text-xs">{imageJob.errorMessage}</div>
               </>
             )}
-            {imageJob.jobStatus === JobStatus.Queued &&
+            {!recoveryLabel &&
+              imageJob.jobStatus === JobStatus.Queued &&
               imageJob.is_possible === false && (
                 <FlexRow gap={2}>⚠️ No workers for this job</FlexRow>
               )}

@@ -364,6 +364,46 @@ test('two tabs share a batch without submitting it twice', async ({
   expect(await completedIds(page)).toHaveLength(6)
 })
 
+test('a second tab can cancel a slow submission after the stale-claim timeout', async ({
+  page,
+  context
+}) => {
+  const horde = createHorde()
+  await horde.install(page)
+  await enableBatching(page)
+  let release!: () => void
+  const responseGate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let started = false
+  await page.route(/aihorde\.net\/api\/v2\/generate\/async/, async (route) => {
+    if (route.request().method() === 'POST') {
+      started = true
+      await responseGate
+    }
+    return route.fallback()
+  })
+  try {
+    await requestImages(page, 'slow submission across tabs', 3)
+    await expect.poll(() => started).toBe(true)
+    const second = await context.newPage()
+    await horde.install(second)
+    await second.clock.setFixedTime(new Date(Date.now() + 125000))
+    await second.goto('/artbot/pending')
+    await expect(
+      second.getByText('Waiting for response...', { exact: false }).first()
+    ).toBeVisible()
+    await second.getByRole('button', { name: 'Cancel' }).first().click()
+    await expect(
+      second.getByText('Cancelling…', { exact: true }).first()
+    ).toBeVisible()
+  } finally {
+    release()
+  }
+  await expect.poll(() => horde.deletes).toEqual(['batch-1'])
+  expect(horde.submissions).toHaveLength(1)
+})
+
 test('cancelling a batch keeps the images that already finished', async ({
   page
 }) => {
@@ -378,12 +418,27 @@ test('cancelling a batch keeps the images that already finished', async ({
   await expect
     .poll(() => completedIds(page), { timeout: 30000 })
     .toEqual(['batch-1-img-0'])
-  horde.finish('batch-1', 1)
+  let release!: () => void
+  const downloadGate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('https://r2.example.test/batch-1-1.webp', async (route) => {
+    await downloadGate
+    return route.fallback()
+  })
 
   await page.goto('/artbot/pending')
+  horde.finish('batch-1', 1)
   await page.getByRole('button', { name: 'Cancel' }).first().click()
 
-  await expect.poll(() => horde.deletes).toEqual(['batch-1'])
+  try {
+    await expect.poll(() => horde.deletes).toEqual(['batch-1'])
+    await expect(
+      page.getByText('Saving finished images…', { exact: true }).first()
+    ).toBeVisible()
+  } finally {
+    release()
+  }
   await expect
     .poll(() => completedIds(page), { timeout: 15000 })
     .toEqual(['batch-1-img-0', 'batch-1-img-1'])

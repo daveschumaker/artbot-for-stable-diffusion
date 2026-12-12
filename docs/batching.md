@@ -101,7 +101,13 @@ After a successful POST, ArtBot keeps the returned Horde ID in memory and in
 a small local storage receipt until IndexedDB commits it to the pending row.
 If a backup or storage error interrupts that write, queue recovery attaches the
 ID to the original claim. A reload can recover it when local storage was
-writable. Polling resumes after a backup releases the library lock.
+writable. If a removed or replaced claim receives a late acknowledgement,
+ArtBot tracks the accepted request separately, cancels it, and collects any
+finished images. A second tab uses the submitting tab's browser lock (or a
+heartbeat where Web Locks are unavailable) to recognize an outstanding POST.
+Pending shows “Cancelling…” until confirmation and “Saving finished images…”
+while ArtBot collects the results. Polling resumes after a backup releases
+the library lock.
 
 Before rolling back to a build without batching support, finish or cancel
 in-flight batches and let their images save. The older client can display
