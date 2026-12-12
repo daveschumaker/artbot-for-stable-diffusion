@@ -427,8 +427,13 @@ test('cancelling a batch keeps the images that already finished', async ({
     return route.fallback()
   })
 
+  // This image finishes at cancellation. A normal status poll must not start
+  // its gated download before the DELETE has returned its final image list.
+  await page.route(/aihorde\.net\/api\/v2\/generate\/status\//, (route) => {
+    if (route.request().method() === 'DELETE') horde.finish('batch-1', 1)
+    return route.fallback()
+  })
   await page.goto('/artbot/pending')
-  horde.finish('batch-1', 1)
   await page.getByRole('button', { name: 'Cancel' }).first().click()
 
   try {
