@@ -1112,10 +1112,11 @@ describe('batched image requests', () => {
         expect(card).not.toHaveProperty('base64String')
         expect(card).not.toHaveProperty('source_image')
       }
-      expect((await savedImages()).map((image) => image.base64String)).toEqual([
-        'STAMPED',
-        'STAMPED'
-      ])
+      expect(
+        (await savedImages()).map(
+          (image: { base64String: string }) => image.base64String
+        )
+      ).toEqual(['STAMPED', 'STAMPED'])
       expect(horde.submissions).toHaveLength(1)
     })
 

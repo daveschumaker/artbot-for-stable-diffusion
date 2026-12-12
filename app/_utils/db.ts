@@ -584,12 +584,21 @@ export const rejectBatchSubmission = async (
       await db.pending
         .where('jobStatus')
         .equals(JobStatus.Waiting)
-        .filter((job) => job.parentJobId === row.parentJobId)
-        .modify((job) => {
-          affected.push({ id: job.id, jobId: job.jobId })
-          job.jobStatus = JobStatus.Error
-          job.errorMessage = failure.message
-        })
+        .filter(
+          (job: { parentJobId?: string }) => job.parentJobId === row.parentJobId
+        )
+        .modify(
+          (job: {
+            id: number
+            jobId: string
+            jobStatus: JobStatus
+            errorMessage?: string
+          }) => {
+            affected.push({ id: job.id, jobId: job.jobId })
+            job.jobStatus = JobStatus.Error
+            job.errorMessage = failure.message
+          }
+        )
     }
     return affected
   })

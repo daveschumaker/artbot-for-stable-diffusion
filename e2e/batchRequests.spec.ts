@@ -273,6 +273,26 @@ test('requests several images as one batch and saves each image', async ({
     )
   ).toEqual([0, 1, 2, 3, 4].map((index) => [`batch-1-img-${index}`, 'done']))
 
+  const thumbnail = page.getByAltText('five foxes in the snow').first()
+  const originals = await db(
+    page,
+    'return (await db.completed.toArray()).map(row => row.base64String)'
+  )
+  await thumbnail.click()
+  await expect
+    .poll(() =>
+      page
+        .getByAltText('five foxes in the snow')
+        .evaluateAll(
+          (images, originals) =>
+            images.some((img) =>
+              originals.includes((img.getAttribute('src') || '').split(',')[1])
+            ),
+          originals as string[]
+        )
+    )
+    .toBe(true)
+
   // Each image opens on its own page, with its siblings as related images.
   await page.goto('/artbot/image/batch-1-img-3')
   await expect(
@@ -448,6 +468,54 @@ test('cancelling a batch keeps the images that already finished', async ({
     .poll(() => completedIds(page), { timeout: 15000 })
     .toEqual(['batch-1-img-0', 'batch-1-img-1'])
   await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(0)
+})
+
+test('the open Create panel tracks cancellation through the final image download', async ({
+  page
+}) => {
+  const horde = createHorde()
+  await horde.install(page)
+  await enableBatching(page)
+  await requestImages(page, 'panel cancellation', 2)
+  await expect.poll(() => horde.submissions.length).toBe(1)
+  await expect(
+    page.getByText('Processing...', { exact: false }).first()
+  ).toBeVisible()
+  let releaseDelete!: () => void
+  let releaseImage!: () => void
+  const deletion = new Promise<void>((resolve) => {
+    releaseDelete = resolve
+  })
+  const download = new Promise<void>((resolve) => {
+    releaseImage = resolve
+  })
+  await page.route(
+    /aihorde\.net\/api\/v2\/generate\/status\//,
+    async (route) => {
+      if (route.request().method() === 'DELETE') {
+        await deletion
+        horde.finish('batch-1', 1)
+      }
+      return route.fallback()
+    }
+  )
+  await page.route('https://r2.example.test/**', async (route) => {
+    await download
+    return route.fallback()
+  })
+  try {
+    await page.getByRole('button', { name: 'Remove pending job' }).click()
+    await expect(page.getByText('Cancelling…', { exact: true })).toBeVisible()
+    releaseDelete()
+    await expect(
+      page.getByText('Saving finished images…', { exact: true })
+    ).toBeVisible()
+  } finally {
+    releaseDelete()
+    releaseImage()
+  }
+  await expect.poll(() => completedIds(page)).toEqual(['batch-1-img-0'])
+  expect(horde.deletes).toEqual(['batch-1'])
 })
 
 test('deleting one image of a batch keeps the others', async ({ page }) => {
