@@ -156,6 +156,7 @@ const planPendingJobs = async (imageParams: CreateImageRequest) => {
   const models = imageParams.models.length ? imageParams.models : ['']
   for (const model of models) {
     const base = await cloneImageParams(imageParams)
+    delete (base as { id?: number }).id
     if (multiModel) base.models = [model]
     if (multiModel && model === 'stable_diffusion_2.0')
       base.sampler = 'dpmsolver'
@@ -189,15 +190,12 @@ const planPendingJobs = async (imageParams: CreateImageRequest) => {
 export const createPendingJobs = async (requests: CreateImageRequest[]) => {
   const rows = (await Promise.all(requests.map(planPendingJobs))).flat()
   if (!rows.length) return []
-  const saved = await db.transaction('rw', db.pending, async () => {
-    const saved = []
-    for (const row of rows) {
-      const id = await addPendingJobToDexie(row)
-      saved.push({ ...row, id })
-    }
-    return saved
-  })
-  saved.forEach(setPendingJob)
+  const ids = await db.transaction(
+    'rw',
+    db.pending,
+    () => db.pending.bulkAdd(rows, { allKeys: true }) as Promise<number[]>
+  )
+  rows.forEach((row, index) => setPendingJob({ ...row, id: ids[index] }))
   return { success: true }
 }
 

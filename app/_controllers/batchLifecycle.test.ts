@@ -677,18 +677,52 @@ describe('batched image requests', () => {
     })
 
     it('failed local chunk insert cannot claim full submission success', async () => {
-      const add = app.dexie.pending.add.bind(app.dexie.pending)
-      jest
-        .spyOn(app.dexie.pending, 'add')
-        .mockImplementationOnce((...args: any[]) => add(...args))
-        .mockRejectedValueOnce(
-          new DOMException('Storage full', 'QuotaExceededError')
-        )
-      const result = await app.createImageJob(request({ numImages: 45 }))
-      expect(allCached()).toEqual([])
-      expect(await app.dexie.pending.count()).toBe(0)
-      expect(result.success).not.toBe(true)
+      // Force a native primary-key collision partway through the bulk insert.
+      const duplicateKey = () => 17
+      app.dexie.pending.hook('creating', duplicateKey)
+      try {
+        const result = await app.createImageJob(request({ numImages: 45 }))
+        expect(result.success).not.toBe(true)
+        expect(allCached()).toEqual([])
+        expect(await app.dexie.pending.count()).toBe(0)
+      } finally {
+        app.dexie.pending.hook('creating').unsubscribe(duplicateKey)
+      }
+
+      const input = Object.assign(request({ numImages: 45 }), { id: 9000 })
+      await app.pendingUtils.createPendingJob(input)
+      const rows = await app.dexie.pending.toArray()
+      expect(input.id).toBe(9000)
+      expect(rows.some((row: any) => row.id === input.id)).toBe(false)
+      expect(rows.map((row: any) => row.batchSize)).toEqual([20, 20, 5])
+      expect(allCached()).toEqual(rows)
     })
+    it('keeps idle polls cheap and publishes progress and cancellation from another tab', async () => {
+      await queue({ numImages: 3 })
+      await submitAll()
+      await poll()
+      const revision = app.cache.pendingJobsRevision()
+      await poll()
+      expect(app.cache.pendingJobsRevision()).toBe(revision)
+
+      horde.finish('horde-1', 1)
+      await poll()
+      expect(app.cache.getPendingJob('horde-1').batchFinished).toBe(1)
+      const progressed = app.cache.pendingJobsRevision()
+      expect(progressed).toBeGreaterThan(revision)
+
+      const row = app.cache.getPendingJob('horde-1')
+      await app.dexie.pending.update(row.id, {
+        batchCancelRequested: true,
+        batchCancelRetryAt: Date.now() + 120000
+      })
+      await poll()
+      expect(app.cache.getPendingJob(row.jobId).batchCancelRequested).toBe(true)
+      expect(app.cache.pendingJobsRevision()).toBe(progressed + 1)
+      await poll()
+      expect(app.cache.pendingJobsRevision()).toBe(progressed + 1)
+    })
+
     it('retains a way to track or cancel a POST still in flight', async () => {
       await queue({ numImages: 3 })
       const fetch = horde.fetch.getMockImplementation()!

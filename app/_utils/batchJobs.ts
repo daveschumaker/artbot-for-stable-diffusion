@@ -29,6 +29,7 @@ import {
   getPendingJob,
   setPendingJob,
   refreshPendingJobFromDb,
+  refreshPolledBatch,
   updatePendingJobV2
 } from 'app/_controllers/pendingJobsCache'
 import { JobStatus } from '_types'
@@ -414,7 +415,7 @@ const collectImages = async (
   const committed = await getPendingJobById(job.id)
   if (!committed || committed.jobId !== job.jobId) return { success: false }
   job = committed
-  setPendingJob(job)
+  refreshPolledBatch(job)
 
   if (newImages.length > 0) {
     setNewImageReady(newImages[0].jobId)
@@ -528,7 +529,7 @@ export const checkBatchJob = async (snapshot: any) => {
       getPendingJob(row.jobId)?.batchCancelStatus ??
       readCancellationReceipt(receiptKey(db.name, row))
     const job = receipt ? { ...row, batchCancelStatus: receipt } : row
-    setPendingJob(job)
+    refreshPolledBatch(job)
     if (receipt) {
       if (appInfoStore.state.storageQuotaLimit) return { success: false }
       if (!row.batchCancelStatus)
