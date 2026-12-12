@@ -11,7 +11,10 @@ export async function withBatchSubmission<T>(
   name: string,
   run: () => Promise<T>
 ) {
-  if (typeof navigator !== 'undefined' && navigator.locks?.query) {
+  if (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.locks?.query === 'function'
+  ) {
     return navigator.locks.request(name, { ifAvailable: true }, (lock) =>
       lock ? run() : undefined
     )
@@ -43,7 +46,10 @@ export async function withBatchSubmission<T>(
 }
 
 export async function activeBatchSubmissions() {
-  if (typeof navigator !== 'undefined' && navigator.locks?.query) {
+  if (
+    typeof navigator !== 'undefined' &&
+    typeof navigator.locks?.query === 'function'
+  ) {
     const snapshot = await navigator.locks.query()
     return new Set(snapshot.held?.map((lock) => lock.name))
   }
