@@ -193,6 +193,46 @@ test('recovers an accepted batch on reload when a backup blocks acknowledgement'
   ).toBe(false)
 })
 
+test('Processing filter includes submissions and updates queue details at constant wait time', async ({
+  page
+}) => {
+  await mockBackend(page)
+  let position = 8
+  await page.route(/aihorde\.net\/api\/v2\/generate\/check\//, (route) =>
+    route.fulfill({
+      headers: CORS,
+      json: {
+        done: false,
+        finished: 0,
+        processing: 0,
+        waiting: 2,
+        wait_time: 20,
+        queue_position: position,
+        is_possible: position === 8
+      }
+    })
+  )
+  await page.goto('/artbot/create')
+  await page.waitForFunction(() => Boolean((window as any)._artbotDb?.pending))
+  await db(
+    page,
+    `const row = {batchSize:2, models:['Deliberate'], timestamp:Date.now(), requestedAt:Date.now(), prompt:'filter test'};
+    await db.pending.bulkAdd([{...row,jobStatus:'requested',jobId:'submitting'}, {...row,jobStatus:'queued',jobId:'in-queue'}])`
+  )
+  await page.goto('/artbot/pending')
+  await page.locator('button:has(svg.tabler-icon-filter)').click()
+  await page.getByRole('checkbox', { name: 'Processing (2)' }).click()
+  await expect(
+    page.getByText('Waiting for response...', { exact: false }).first()
+  ).toBeVisible()
+  await expect(page.getByText(/queue position: 8/i).first()).toBeVisible()
+  position = 2
+  await expect(page.getByText(/queue position: 2/i).first()).toBeVisible()
+  await expect(
+    page.getByText(/There are currently no workers available/).first()
+  ).toBeVisible()
+})
+
 test('checking a stalled batch keeps its Horde request and collects the result', async ({
   page
 }) => {
