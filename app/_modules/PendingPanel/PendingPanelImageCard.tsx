@@ -35,15 +35,13 @@ import {
   IconX
 } from '@tabler/icons-react'
 import SpinnerV2 from 'app/_components/Spinner'
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import { usePendingCardPreview } from './usePendingCardPreview'
 import FlexRow from 'app/_components/FlexRow'
-import { base64toBlobUrl } from 'app/_utils/imageUtils'
+import { inferMimeTypeFromBase64 } from 'app/_utils/imageUtils'
 
 const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
   const [favorited, setFavorited] = useState(imageJob.favorited)
-
-  const [imageSrc, setImageSrc] = useState<string | undefined>()
 
   const recoveryLabel = batchRecoveryLabel(imageJob)
   const serverHasJob =
@@ -78,21 +76,11 @@ const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
   }
 
   const preview = usePendingCardPreview(imageJob)
-  useEffect(() => {
-    let active = true
-    let url: string | undefined
-    if (preview)
-      base64toBlobUrl(preview).then((result) => {
-        if (!result) return
-        url = result
-        if (active) setImageSrc(result)
-        else URL.revokeObjectURL(result)
-      })
-    return () => {
-      active = false
-      if (url) URL.revokeObjectURL(url)
-    }
-  }, [preview])
+  const imageSrc = !preview
+    ? placeholderImage.src
+    : preview.startsWith('data:image/')
+      ? preview
+      : `data:${inferMimeTypeFromBase64(preview)};base64,${preview}`
 
   return (
     <div className={styles.PendingJobCard} key={imageJob.jobId}>
@@ -201,7 +189,7 @@ const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
         {imageJob.jobStatus === JobStatus.Done && (
           <img
             alt="Completed image"
-            src={imageSrc || placeholderImage.src}
+            src={imageSrc}
             height={imageJob.height}
             width={imageJob.width}
             style={{ borderRadius: '4px', cursor: 'pointer' }}
