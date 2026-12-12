@@ -11,8 +11,8 @@ export default function Page() {
         <InputErrorsProvider>
           <CreatePage className={styles.CreatePanel} />
         </InputErrorsProvider>
+        <PendingPanel />
       </InputProvider>
-      <PendingPanel />
     </div>
   )
 }

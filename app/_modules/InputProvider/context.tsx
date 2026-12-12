@@ -29,6 +29,10 @@ const defaultInputContext: InputContextType = {
 }
 
 const InputContext = createContext<InputContextType>(defaultInputContext)
+// The sidebar needs the current mount's readiness without subscribing to
+// every prompt keystroke.
+const InputReady = createContext(false)
+export const useInputReady = () => useContext(InputReady)
 
 export const useInput = () => {
   return useContext(InputContext)
@@ -58,7 +62,7 @@ export const InputProvider: React.FC<InputProviderProps> = ({ children }) => {
     <InputContext.Provider
       value={{ input, setInput, pageLoaded, setPageLoaded }}
     >
-      {children}
+      <InputReady.Provider value={pageLoaded}>{children}</InputReady.Provider>
     </InputContext.Provider>
   )
 }

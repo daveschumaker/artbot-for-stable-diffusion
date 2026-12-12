@@ -1,10 +1,11 @@
 'use client'
 
 import dynamic from 'next/dynamic'
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { IconPhoto } from '@tabler/icons-react'
-import { primeDoneCards } from 'app/_controllers/pendingJobsCache'
-import { useBackgroundReady } from 'app/_providers/DraftStartup'
+import { registerQueueSidebar } from 'app/_controllers/pendingJobsCache'
+import { useInputReady } from 'app/_modules/InputProvider/context'
+import { useLibraryReady } from 'app/_providers/LibraryRecovery'
 import FlexRow from 'app/_components/FlexRow'
 import styles from './pendingPanel.module.css'
 
@@ -20,7 +21,9 @@ function subscribe(update: () => void) {
 }
 
 export default function PendingPanel() {
-  const ready = useBackgroundReady()
+  const libraryReady = useLibraryReady()
+  const inputReady = useInputReady()
+  const [ready, setReady] = useState(false)
   const visible = useSyncExternalStore(
     subscribe,
     () => desktop().matches,
@@ -32,15 +35,20 @@ export default function PendingPanel() {
     if (visible) void loadQueue().catch(() => {})
   }, [visible])
   useEffect(() => {
-    if (visible && ready) primeDoneCards()
-  }, [visible, ready])
+    if (visible && libraryReady) return registerQueueSidebar()
+  }, [visible, libraryReady])
+  // Commit the prompt first, then mount the sidebar independently of the
+  // lower-priority model controls, including on a return visit to Create.
+  useEffect(() => {
+    if (inputReady) setReady(true)
+  }, [inputReady])
 
   return (
     <div className={styles.PendingPanelWrapper}>
       <FlexRow gap={4} pb={8}>
         <IconPhoto stroke={1.5} /> Image queue
       </FlexRow>
-      {ready && visible && <QueueContents />}
+      {libraryReady && ready && visible && <QueueContents />}
     </div>
   )
 }

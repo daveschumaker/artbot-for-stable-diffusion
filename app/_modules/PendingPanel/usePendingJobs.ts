@@ -1,8 +1,9 @@
 import {
   createPanelSnapshotReader,
-  pendingJobsRevision
+  pendingJobsRevision,
+  subscribePendingJobs
 } from 'app/_controllers/pendingJobsCache'
-import { useEffect, useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { JobStatus } from '_types'
 
 export function filterPendingBuckets(
@@ -26,11 +27,14 @@ export function filterPendingBuckets(
 export default function usePendingJobs() {
   const [read] = useState(() => {
     const snapshot = createPanelSnapshotReader()
+    let lastRevision: number | undefined
+    let buckets: any[][]
     return () => {
       const revision = pendingJobsRevision()
+      if (buckets && revision === lastRevision) return buckets
       const { done, other } = snapshot()
       other.sort((left, right) => left.id - right.id)
-      const buckets: any[][] = [
+      buckets = [
         done,
         other.filter((job) => job.jobStatus === JobStatus.Processing),
         other.filter(
@@ -41,21 +45,9 @@ export default function usePendingJobs() {
         other.filter((job) => job.jobStatus === JobStatus.Waiting),
         other.filter((job) => job.jobStatus === JobStatus.Error)
       ]
-      return { buckets, revision }
+      lastRevision = revision
+      return buckets
     }
   })
-  const [current, setCurrent] = useState(read)
-  useEffect(() => {
-    let revision = current.revision
-    const refresh = () => {
-      if (revision === pendingJobsRevision()) return
-      const next = read()
-      revision = next.revision
-      setCurrent(next)
-    }
-    refresh()
-    const timer = setInterval(refresh, 250)
-    return () => clearInterval(timer)
-  }, [read, current.revision])
-  return current.buckets
+  return useSyncExternalStore(subscribePendingJobs, read, read)
 }

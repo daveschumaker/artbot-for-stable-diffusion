@@ -4,17 +4,24 @@ import { JobStatus } from '_types'
 import { batchRecoveryLabel } from 'app/_utils/batchRequests'
 import {
   createPanelSnapshotReader,
-  pendingJobsRevision
+  pendingJobsRevision,
+  subscribePendingJobs
 } from 'app/_controllers/pendingJobsCache'
 import usePendingJobs from './usePendingJobs'
 
 jest.mock('app/_controllers/pendingJobsCache', () => ({
   createPanelSnapshotReader: jest.fn(),
-  pendingJobsRevision: jest.fn()
+  pendingJobsRevision: jest.fn(),
+  subscribePendingJobs: jest.fn()
 }))
 
 it('refreshes the mounted panel across cancellation, saving and expiry', () => {
-  jest.useFakeTimers()
+  let notify!: () => void
+  const unsubscribe = jest.fn()
+  jest.mocked(subscribePendingJobs).mockImplementation((refresh) => {
+    notify = refresh
+    return unsubscribe
+  })
   const read = jest.fn().mockReturnValue({ done: [], other: [] })
   jest.mocked(createPanelSnapshotReader).mockReturnValue(read)
   const { result, unmount } = renderHook(usePendingJobs)
@@ -28,9 +35,7 @@ it('refreshes the mounted panel across cancellation, saving and expiry', () => {
   const tick = (changes: object) => {
     jest.mocked(pendingJobsRevision).mockReturnValue(++revision)
     read.mockReturnValue({ done: [], other: [{ ...row, ...changes }] })
-    act(() => {
-      jest.advanceTimersByTime(250)
-    })
+    act(notify)
     return result.current.flat()[0]
   }
   try {
@@ -46,14 +51,12 @@ it('refreshes the mounted panel across cancellation, saving and expiry', () => {
       batchCancelRequested: true
     })
     const reads = read.mock.calls.length
-    act(() => {
-      jest.advanceTimersByTime(1000)
-    })
+    act(notify)
     expect(read).toHaveBeenCalledTimes(reads)
     expect(expired.batchCancelRequested).toBe(true)
     expect(batchRecoveryLabel(expired)).toBeUndefined()
   } finally {
     unmount()
-    jest.useRealTimers()
+    expect(unsubscribe).toHaveBeenCalled()
   }
 })
