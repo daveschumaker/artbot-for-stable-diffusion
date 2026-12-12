@@ -1,4 +1,6 @@
 import { restoredJobsPaused } from 'app/_backup/platform'
+import { db } from 'app/_db/dexie'
+import type { Transaction } from 'dexie'
 /**
  * pendingJobsCache
  *
@@ -45,6 +47,85 @@ interface IPendingJobs {
 let pendingJobs: IPendingJobs = {}
 let revision = 0
 export const pendingJobsRevision = () => revision
+
+// A suspended tab can miss notifications. On takeover, read active rows and
+// compare primary keys so thousands of existing Done cards stay in memory.
+export async function reconcilePendingJobs(changed?: number[]) {
+  const library = db
+  const before = new Map(Object.values(pendingJobs).map((row) => [row.id, row]))
+  const ids =
+    changed ??
+    (await library.transaction('r', library.pending, async () => {
+      const keys: number[] = await library.pending.toCollection().primaryKeys()
+      const current = new Set(keys)
+      return [
+        ...keys.filter((id) => before.get(id)?.jobStatus !== JobStatus.Done),
+        ...[...before.keys()].filter((id) => !current.has(id))
+      ]
+    }))
+  if (!ids.length) return
+  const rows: (IPendingJob | undefined)[] = await library.pending.bulkGet(ids)
+  if (db !== library) return
+  const now = new Map(Object.values(pendingJobs).map((row) => [row.id, row]))
+  ids.forEach((id, index) => {
+    const old = before.get(id)
+    if (old !== now.get(id)) return
+    const row = rows[index]
+    if (old?.jobId && old.jobId !== row?.jobId) {
+      delete pendingJobs[old.jobId]
+      revision++
+    }
+    if (row?.jobId) refreshPolledBatch(row)
+  })
+}
+
+// Send only changed primary keys, once the entire transaction has committed.
+export function watchPendingCommits() {
+  if (typeof BroadcastChannel === 'undefined') return
+  const library = db
+  const channel = new BroadcastChannel('artbot-pending:' + library.name)
+  const transactions = new WeakMap<Transaction, Set<number>>()
+  function record(tx: Transaction, id: number) {
+    let keys = transactions.get(tx)
+    if (!keys) {
+      const changed = new Set<number>()
+      transactions.set(tx, changed)
+      tx.on('complete', () => channel.postMessage([...changed]))
+      keys = changed
+    }
+    keys.add(id)
+  }
+  library.pending.hook(
+    'creating',
+    function (
+      this: { onsuccess?: (id: number) => void },
+      _key: unknown,
+      _item: unknown,
+      tx: Transaction
+    ) {
+      this.onsuccess = (id) => record(tx, id)
+    }
+  )
+  library.pending.hook(
+    'updating',
+    (_changes: unknown, id: number, _item: unknown, tx: Transaction) =>
+      record(tx, id)
+  )
+  library.pending.hook(
+    'deleting',
+    (id: number, _item: unknown, tx: Transaction) => record(tx, id)
+  )
+  channel.onmessage = ({ data }) => {
+    if (
+      library === db &&
+      Array.isArray(data) &&
+      data.every(Number.isSafeInteger)
+    )
+      void reconcilePendingJobs(data).catch((error) =>
+        logDebug('Queue refresh deferred', error)
+      )
+  }
+}
 
 const logDebug = (message: string, obj?: any) => {
   if (typeof window !== 'undefined' && window.DEBUG_PENDING_JOBS) {

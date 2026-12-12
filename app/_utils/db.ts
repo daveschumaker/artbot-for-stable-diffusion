@@ -2,6 +2,7 @@ import memoize from 'memoizee'
 import type { ExportProgress } from 'dexie-export-import/dist/export'
 
 import { db } from 'app/_db/dexie'
+import AppSettings from 'app/_data-models/AppSettings'
 import {
   setStorageQuotaLimit,
   setUnsupportedBrowser
@@ -526,6 +527,13 @@ export const claimPendingJobForSubmission = async (id: number, jobId: string) =>
     ) {
       return null
     }
+    // Check inside the write transaction so concurrent tabs cannot claim
+    // the same slot. A POST awaiting its response already occupies a slot.
+    const occupied = await db.pending
+      .where('jobStatus')
+      .anyOf(JobStatus.Requested, JobStatus.Queued, JobStatus.Processing)
+      .count()
+    if (occupied >= AppSettings.get('maxConcurrency')) return null
     const claimed = {
       ...current,
       jobStatus: JobStatus.Requested,
@@ -880,7 +888,11 @@ export const deleteAllPendingJobs = async () => {
   for (const job of removed) await refreshPendingJobFromDb(job.id, job.jobId)
   if (batches.length) {
     const { cancelPendingJob } = await import('./batchJobs')
-    for (const job of batches) await cancelPendingJob(job, false, 'queued-only')
+    const results = await Promise.allSettled(
+      batches.map((job) => cancelPendingJob(job, false, 'queued-only'))
+    )
+    const failed = results.find((result) => result.status === 'rejected')
+    if (failed) throw failed.reason
   }
 }
 

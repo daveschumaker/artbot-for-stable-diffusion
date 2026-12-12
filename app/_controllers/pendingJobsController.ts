@@ -7,24 +7,21 @@ import {
   sendJobToApi
 } from 'app/_utils/imageCache'
 import { sleep } from 'app/_utils/sleep'
-import {
-  MAX_CONCURRENT_JOBS_ANON,
-  MAX_CONCURRENT_JOBS_USER,
-  POLL_COMPLETED_JOBS_INTERVAL
-} from '_constants'
+import { POLL_COMPLETED_JOBS_INTERVAL } from '_constants'
+import { pageIsPrimaryWindow } from 'app/_utils/primaryWindow'
 import {
   getActivePendingJobs,
+  reconcilePendingJobs,
+  watchPendingCommits,
   getAllPendingJobs,
   pendingJobsRevision,
   refreshPendingJobFromDb
 } from './pendingJobsCache'
 import { failStaleRequestedJobs } from 'app/_utils/db'
 import AppSettings from 'app/_data-models/AppSettings'
-import { userInfoStore } from 'app/_store/userStore'
-
-const MAX_JOBS = userInfoStore.state.loggedIn
-  ? MAX_CONCURRENT_JOBS_USER
-  : MAX_CONCURRENT_JOBS_ANON
+let primary = false
+let refreshOnFocus = true
+const polling = new Set<number>()
 
 let pendingJobs: any = []
 let enableDebugLogs = false
@@ -51,6 +48,18 @@ const getProcessingOrQueuedJobs = (jobs: any[]): any[] => {
 let lastRecovery = 0
 let snapshotRevision = -1
 export const fetchPendingImageJobs = async () => {
+  const takeover = !primary && pageIsPrimaryWindow()
+  primary = pageIsPrimaryWindow()
+  if (takeover) refreshOnFocus = true
+  if (refreshOnFocus && isAppActive()) {
+    refreshOnFocus = false
+    try {
+      await reconcilePendingJobs()
+    } catch (error) {
+      logDebug('Queue reconciliation deferred', error)
+      lastRecovery = 0
+    }
+  }
   if (Date.now() - lastRecovery > 10000 && isAppActive()) {
     lastRecovery = Date.now()
     try {
@@ -68,7 +77,7 @@ export const fetchPendingImageJobs = async () => {
   }
 }
 
-export const checkMultiPendingJobs = async () => {
+export const checkMultiPendingJobs = async (background = false) => {
   if (
     typeof window === 'undefined' ||
     pendingJobs.length === 0 ||
@@ -79,17 +88,23 @@ export const checkMultiPendingJobs = async () => {
   }
 
   const processingOrQueued = getProcessingOrQueuedJobs(pendingJobs)
-  const limitCheck = processingOrQueued.slice(-MAX_JOBS)
-
-  for (const jobDetails of limitCheck) {
-    try {
-      await checkCurrentJob(jobDetails)
-    } catch (error) {
-      logDebug('Job check deferred', error)
-      await refreshPendingJobFromDb(jobDetails.id, jobDetails.jobId)
-    }
+  // The submission cap can shrink while work is running. Keep polling every
+  // accepted request, spacing starts but never waiting on another download.
+  const checks: Promise<void>[] = []
+  for (const job of processingOrQueued) {
+    if (polling.has(job.id)) continue
+    polling.add(job.id)
+    const check = checkCurrentJob(job)
+      .then(() => {})
+      .catch(async (error) => {
+        logDebug('Job check deferred', error)
+        await refreshPendingJobFromDb(job.id, job.jobId)
+      })
+      .finally(() => polling.delete(job.id))
+    checks.push(check)
     await sleep(300)
   }
+  if (!background) await Promise.all(checks)
 }
 
 /** @public jobLifecycle.test.ts loads this module with require(). */
@@ -113,26 +128,17 @@ export const createImageJobs = async () => {
     return
   }
 
-  const processingOrQueued = getProcessingOrQueuedJobs(pendingJobs)
-  logDebug(`createImageJobs / processingOrQueued:`, processingOrQueued)
-
-  if (processingOrQueued.length < MAX_JOBS) {
-    // Skip jobs an earlier, still-running pass is sending.
-    const [jobOne, jobTwo] = pendingJobs.filter(
-      (job: any) =>
-        job.jobStatus === JobStatus.Waiting && !isSubmittingJob(job.id)
-    )
-
-    if (jobOne) {
-      await sendJobToApi(jobOne)
-    }
-
-    if (jobTwo) {
-      await sendJobToApi(jobTwo)
-    }
-
-    await fetchPendingImageJobs()
-  }
+  const slots =
+    AppSettings.get('maxConcurrency') -
+    getProcessingOrQueuedJobs(pendingJobs).length
+  if (slots < 1) return
+  const waiting = pendingJobs.filter(
+    (job: any) =>
+      job.jobStatus === JobStatus.Waiting && !isSubmittingJob(job.id)
+  )
+  for (const job of waiting.slice(0, Math.min(2, slots)))
+    await sendJobToApi(job)
+  if (waiting.length) await fetchPendingImageJobs()
 }
 
 const updatePendingJobs = async () => {
@@ -158,12 +164,13 @@ const createPendingJobInterval = async () => {
 
 const pendingJobCheckInterval = async () => {
   while (true) {
-    await checkMultiPendingJobs()
+    await checkMultiPendingJobs(true)
     await sleep(POLL_COMPLETED_JOBS_INTERVAL)
   }
 }
 
 export const initPendingJobService = () => {
+  watchPendingCommits()
   updatePendingJobs()
   pendingJobCheckInterval()
   createPendingJobInterval()
@@ -180,6 +187,7 @@ const initWindow = () => {
     window._artbot.togglePendingJobsControllerLogs = toggleLogs
 
     window.addEventListener('focus', function () {
+      refreshOnFocus = true
       isAppCurrentlyActive = true
     })
 

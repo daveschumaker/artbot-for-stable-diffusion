@@ -461,6 +461,47 @@ describe('batched image requests', () => {
   })
 
   describe('saving images', () => {
+    it('caps six chunks at five and still polls every accepted ID after reducing the limit', async () => {
+      await queue({ numImages: 120 })
+      await submitAll()
+      expect(horde.submissions).toHaveLength(5)
+      app.AppSettings.set('maxConcurrency', 1)
+      horde.finishAll('horde-1')
+      horde.fetch.mockClear()
+      await app.controller.checkMultiPendingJobs()
+      expect(
+        horde.fetch.mock.calls.filter(([url]) => url.includes('/check/'))
+      ).toHaveLength(5)
+      expect(await savedImages()).toHaveLength(20)
+      await app.controller.fetchPendingImageJobs()
+      await app.controller.createImageJobs()
+      expect(horde.submissions).toHaveLength(5)
+    })
+
+    it('reserves the last slot atomically during overlapping claims', async () => {
+      app.AppSettings.set('maxConcurrency', 1)
+      await queue({ numImages: 40 })
+      const claims = await Promise.all(
+        allCached().map((row) =>
+          app.database.claimPendingJobForSubmission(row.id, row.jobId)
+        )
+      )
+      expect(claims.filter(Boolean)).toHaveLength(1)
+    })
+
+    it('reconciles a batch submitted after this tab opened', async () => {
+      await app.controller.fetchPendingImageJobs()
+      await queue({ numImages: 3 })
+      await submitAll()
+      await app.cache.deletePendingJobs()
+      horde.finishAll('horde-1')
+      window.dispatchEvent(new Event('focus'))
+      await app.controller.fetchPendingImageJobs()
+      await app.controller.checkMultiPendingJobs()
+      expect(await savedImages()).toHaveLength(3)
+      expect(horde.submissions).toHaveLength(1)
+    })
+
     it.each(['cancel', 'retry', 'removed', 'superseded'])(
       'preserves accepted work after a slow POST (%s)',
       async (action) => {
