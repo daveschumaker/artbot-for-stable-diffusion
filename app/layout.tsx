@@ -86,26 +86,26 @@ export default async function RootLayout({
         // This ensures that footer is always forced to bottom of page if there is extra room.
         style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}
       >
-        <LibraryRecovery>
-          <QueryProvider>
-            <ModalProvider>
+        <QueryProvider>
+          <ModalProvider>
+            <HeaderNav />
+            <LibraryRecovery>
               <Suspense fallback={null}>
-                {/* AppInit uses useSearchParams, so static pages render on the client. This must stay inside ModalProvider: as a direct child of body it causes intermittent hydration errors. */}
+                {/* AppInit uses useSearchParams, so keep the boundary inside ModalProvider. */}
                 <div style={{ flex: 1, minHeight: '100vh' }}>
                   <AppInit />
                   <GlobalDataSync />
                   <AppAnalytics />
                   <PollController />
-                  <HeaderNav />
                   <ToastContainer />
                   <SlidingMenu />
                   {children}
                 </div>
                 <FooterV2 />
               </Suspense>
-            </ModalProvider>
-          </QueryProvider>
-        </LibraryRecovery>
+            </LibraryRecovery>
+          </ModalProvider>
+        </QueryProvider>
       </body>
     </html>
   )

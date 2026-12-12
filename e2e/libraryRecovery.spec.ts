@@ -23,6 +23,54 @@ const test = base.extend({
   }
 })
 
+test('ordinary startup shows navigation before JavaScript without recovery UI', async ({
+  page
+}) => {
+  const errors = trackPageErrors(page)
+  await mockBackend(page)
+  // Hold hydration so a transient server-rendered message cannot escape detection.
+  let release!: () => void
+  const ready = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/*.js*', async (route) => {
+    await ready
+    await route.fallback()
+  })
+  await page.goto('/artbot/create', { waitUntil: 'commit' })
+  try {
+    await expect(page.locator('header').getByText('ArtBot')).toBeVisible()
+    await expect(page.getByRole('status')).toHaveCount(0)
+  } finally {
+    release()
+  }
+  await expect(page.getByPlaceholder('Describe your image')).toBeEnabled({
+    timeout: 30000
+  })
+  expect(errors).toEqual([])
+})
+
+test('failed preference recovery keeps Create closed until a successful retry', async ({
+  page
+}) => {
+  await mockBackend(page)
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('interrupted')) return
+    sessionStorage.setItem('interrupted', 'yes')
+    localStorage.setItem('ArtBotLibrarySelection:transition', 'invalid')
+  })
+  await page.goto('/artbot/create')
+  const retry = page.getByRole('button', { name: 'Try again' })
+  await expect(retry).toBeVisible({ timeout: 30000 })
+  const prompt = page.getByPlaceholder('Describe your image')
+  await expect(prompt).toHaveCount(0)
+  await page.evaluate(() =>
+    localStorage.removeItem('ArtBotLibrarySelection:transition')
+  )
+  await retry.click()
+  await expect(prompt).toBeEnabled({ timeout: 30000 })
+})
+
 for (const committed of [false, true]) {
   test(`startup repairs ${
     committed ? 'committed' : 'uncommitted'
