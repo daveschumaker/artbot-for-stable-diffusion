@@ -149,8 +149,11 @@ const ControlNetPage = () => {
     })
   }
 
-  const { images: totalImagesRequested, description } =
-    summarizeSubmission(input)
+  const {
+    images: totalImagesRequested,
+    description,
+    error: planError
+  } = summarizeSubmission(input)
 
   const [errors, setErrors] = useComponentState(
     {} as { [key: string]: boolean }
@@ -181,7 +184,9 @@ const ControlNetPage = () => {
     if (!result.success) {
       setPending(false)
       showErrorToast({
-        message: 'Could not queue this request. Your prompt is ready to retry.'
+        message:
+          result.message ||
+          'Could not queue this request. Your prompt is ready to retry.'
       })
       return
     }
@@ -373,6 +378,7 @@ const ControlNetPage = () => {
         pending={pending}
         totalImagesRequested={totalImagesRequested}
         batchDescription={description}
+        planError={planError}
         loggedIn={loggedIn}
         totalKudosCost={totalKudosCost}
         kudosPerImage={kudosPerImage}

@@ -110,7 +110,9 @@ export const handleCreateClick = async ({
   if (!result.success) {
     setPending(false)
     showErrorToast({
-      message: 'Could not queue this request. Your prompt is ready to retry.'
+      message:
+        result.message ||
+        'Could not queue this request. Your prompt is ready to retry.'
     })
     return
   }

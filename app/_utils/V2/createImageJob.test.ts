@@ -53,6 +53,41 @@ describe('createImageJob', () => {
     jest.clearAllMocks()
   })
 
+  it.each(['{|}', '{cat| }', '{ |cat}{dog|}', '{a|b}'.repeat(60)])(
+    'rejects a blank or oversized combination before queuing %s',
+    async (prompt) => {
+      const result = await createImageJob({
+        ...createBaseImageRequest(),
+        prompt
+      } as CreateImageRequest)
+      expect(result.success).toBe(false)
+      expect(result.message).toMatch(/empty|1,000/)
+      expect(createPendingJobMock).not.toHaveBeenCalled()
+    }
+  )
+
+  it('allows optional text, blank negative alternatives and the exact image limit', async () => {
+    const input = {
+      ...createBaseImageRequest(),
+      prompt: 'cat {red|}',
+      negative: '{bright|}',
+      numImages: 125,
+      models: ['A', 'B']
+    }
+    const result = await createImageJob(input as CreateImageRequest)
+    expect(result.pendingJobArray).toHaveLength(4)
+    expect(result.pendingJobArray[3]).toMatchObject({
+      prompt: 'cat ',
+      negative: ''
+    })
+    const tooMany = await createImageJob({
+      ...input,
+      numImages: 126
+    } as CreateImageRequest)
+    expect(tooMany.success).toBe(false)
+    expect(createPendingJobMock).toHaveBeenCalledTimes(1)
+  })
+
   it('should create 1 job without any modifications', async () => {
     const newImageRequest = createBaseImageRequest()
     const result = await createImageJob(
