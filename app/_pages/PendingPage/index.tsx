@@ -6,11 +6,8 @@ import { useEffectOnce } from 'app/_hooks/useEffectOnce'
 import AppSettings from 'app/_data-models/AppSettings'
 import { JobStatus } from '_types'
 import CreateImageRequest from 'app/_data-models/CreateImageRequest'
-import {
-  deleteDoneFromPending,
-  deletePendingJobFromDb,
-  getImageDetails
-} from 'app/_utils/db'
+import { deleteDoneFromPending } from 'app/_utils/db'
+import { db } from 'app/_db/dexie'
 
 import Linker from 'app/_components/Linker'
 import PageTitle from 'app/_components/PageTitle'
@@ -160,19 +157,15 @@ const PendingPage = () => {
       console.log(`pendingPage#verifyImagesExist`)
     }
 
-    if (done.length === 0) {
-      await deleteDoneFromPending()
-      return
-    }
-
-    for (const idx in done) {
-      getImageDetails.delete(done[idx].jobId) // Bust memo cache
-      const exists = (await getImageDetails(done[idx].jobId)) || {}
-
-      if (!exists.id) {
-        await deletePendingJobFromDb(done[idx].jobId)
-        deletePendingJob(done[idx].jobId)
-      }
+    // The first render has no cache snapshot yet. Only remove cards for
+    // which the gallery index confirms the corresponding image is gone.
+    if (!done.length) return
+    const ids = done.map((card) => card.jobId)
+    const existing = new Set(
+      await db.completed.where('jobId').anyOf(ids).keys()
+    )
+    for (const id of ids) {
+      if (!existing.has(id)) await deletePendingJob(id)
     }
 
     setValidatePending(true)

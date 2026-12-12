@@ -273,6 +273,11 @@ test('requests several images as one batch and saves each image', async ({
     )
   ).toEqual([0, 1, 2, 3, 4].map((index) => [`batch-1-img-${index}`, 'done']))
 
+  await page.reload()
+  await expect(
+    page.getByRole('heading', { name: 'Image queue: All images (5)' })
+  ).toBeVisible()
+  expect(await db(page, 'return await db.pending.count()')).toBe(5)
   const thumbnail = page.getByAltText('five foxes in the snow').first()
   const originals = await db(
     page,
