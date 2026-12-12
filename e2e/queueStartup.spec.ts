@@ -42,7 +42,13 @@ test('large histories load visible cards only, including after a resize and sort
     )
   expect(await loaded()).toEqual([])
   await page.setViewportSize({ width: 1400, height: 900 })
-  await page.getByAltText('Completed image').first().waitFor()
+  const firstImage = page.getByAltText('Completed image').first()
+  await firstImage.waitFor()
+  await expect
+    .poll(() =>
+      firstImage.evaluate((image: HTMLImageElement) => image.naturalWidth)
+    )
+    .toBeGreaterThan(1)
   await expect.poll(loaded).toContain('history-199')
   expect(await loaded()).not.toContain('history-0')
   await page.getByRole('button', { name: 'Show newest images first' }).click()

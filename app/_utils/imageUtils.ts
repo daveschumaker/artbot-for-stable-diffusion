@@ -817,21 +817,23 @@ export const generateBase64Thumbnail = async (
 }
 
 export const inferMimeTypeFromBase64 = (base64: string) => {
-  if (base64.indexOf('data:') === 0) {
-    let [data] = base64?.split(',') || ['']
+  if (base64.startsWith('data:')) {
+    let [data] = base64.split(',', 1)
     data = data.replace('data:', '')
     data = data.replace(';base64', '')
     return data
   }
 
-  // Convert base64 string to array of integers
-  const byteCharacters = atob(base64)
-  const byteNumbers = new Array(byteCharacters.length)
-
-  for (let i = 0; i < byteCharacters.length; i++) {
-    byteNumbers[i] = byteCharacters.charCodeAt(i)
+  // WebP has the longest signature below, ending at byte 12. Decode only
+  // its 16 base64 characters, even for a multi-megabyte original.
+  let header = base64.slice(0, 16)
+  if (/\s/.test(header)) header = base64.replace(/\s/g, '').slice(0, 16)
+  let byteArray: Uint8Array
+  try {
+    byteArray = Uint8Array.from(atob(header), (char) => char.charCodeAt(0))
+  } catch {
+    return 'unknown'
   }
-  const byteArray = new Uint8Array(byteNumbers)
 
   // Check the bytes to identify the format
   if (byteArray[0] === 0xff && byteArray[1] === 0xd8 && byteArray[2] === 0xff) {

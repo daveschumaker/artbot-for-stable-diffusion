@@ -1,6 +1,20 @@
 import { countImagesToGenerate, inferMimeTypeFromBase64 } from './imageUtils'
 
 describe('inferMimeTypeFromBase64', () => {
+  it('reads only the signature of a large image and tolerates a damaged header', () => {
+    const decode = jest.spyOn(globalThis, 'atob')
+    try {
+      const header = 'UklGRhoAAABXRUJQ'
+      expect(inferMimeTypeFromBase64(header + 'AAAA'.repeat(250000))).toBe(
+        'image/webp'
+      )
+      expect(decode).toHaveBeenCalledWith(header)
+      expect(inferMimeTypeFromBase64('!broken')).toBe('unknown')
+    } finally {
+      decode.mockRestore()
+    }
+  })
+
   it('should identify jpeg images', () => {
     const jpegBase64 =
       'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEAAAAAAAD/4QAiRXhpZgAATU0AKgAAAAgAAgESAAMAAAABAAEAAIdpAAQAAAABAAAAJgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAACqADAAQAAAABAAAAAgAAAAADAAAAAQAAAAMAAAABAAAAAAAAAAD/2P/gABBKRklGAAEBAQBRADsA'
