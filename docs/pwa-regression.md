@@ -90,8 +90,17 @@ legacy build there, import a verified copy, then serve the candidate at the
 
 - Cold launch, force-quit/reopen and return after a phone restart. Confirm the
   same library, favorites, settings and source images remain.
-- Start a multi-image request, lock/background the phone, then resume. Verify
-  saved results and pending jobs; check for missing or duplicate submissions.
+- In the disposable installation, seed 2,000 synthetic Done cards and record the
+  initial gallery count. Enable **Batch image requests** and submit three images
+  to a test Horde endpoint that can hold and release results. Record the POST
+  count and request ID. Release one generation and wait for its Done card.
+  Background the Home Screen app and lock the phone. Release the remaining two
+  generations while it is locked, then unlock and reopen from the same icon.
+  Repeat with a force-quit after the first card. For each run, expect one POST,
+  three distinct generation IDs, three new gallery images and three new Done
+  cards. Open each new card and confirm its image. Check the active request
+  disappears. Record time from reopening to a usable Pending panel and whether
+  opening a card or scrolling stalls while the final images are saved.
 - Browse every gallery/favorite page, including partial last pages. Switch a
   filter from a later page, favorite/unfavorite, then reopen the app.
 - Upload from Photos and Files, use Depth ControlNet and inpainting, and verify
