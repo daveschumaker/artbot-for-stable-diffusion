@@ -56,10 +56,9 @@ describe('createImageJob', () => {
   it.each(['{|}', '{cat| }', '{ |cat}{dog|}', '{a|b}'.repeat(60)])(
     'rejects a blank or oversized combination before queuing %s',
     async (prompt) => {
-      const result = await createImageJob({
-        ...createBaseImageRequest(),
-        prompt
-      } as CreateImageRequest)
+      const result = await createImageJob(
+        new CreateImageRequest(new DefaultPromptInput({ prompt }))
+      )
       expect(result.success).toBe(false)
       expect(result.message).toMatch(/empty|1,000/)
       expect(createPendingJobMock).not.toHaveBeenCalled()
@@ -74,16 +73,19 @@ describe('createImageJob', () => {
       numImages: 125,
       models: ['A', 'B']
     }
-    const result = await createImageJob(input as CreateImageRequest)
+    const result = await createImageJob(
+      new CreateImageRequest(new DefaultPromptInput(input))
+    )
     expect(result.pendingJobArray).toHaveLength(4)
     expect(result.pendingJobArray[3]).toMatchObject({
       prompt: 'cat ',
       negative: ''
     })
-    const tooMany = await createImageJob({
-      ...input,
-      numImages: 126
-    } as CreateImageRequest)
+    const tooMany = await createImageJob(
+      new CreateImageRequest(
+        new DefaultPromptInput({ ...input, numImages: 126 })
+      )
+    )
     expect(tooMany.success).toBe(false)
     expect(createPendingJobMock).toHaveBeenCalledTimes(1)
   })
