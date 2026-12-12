@@ -89,6 +89,8 @@ try {
         String(Math.floor(Date.now() / 1000))
       )
     )
+    // The six legacy error cards precede the generated images in the virtual list.
+    await page.setViewportSize({ width: 1440, height: 5000 })
     await page.goto(ORIGIN + '/artbot/pending')
     const prompt = 'a cat wearing sunglasses, regression comparison'
     const card = page
