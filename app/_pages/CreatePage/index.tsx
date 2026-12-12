@@ -573,6 +573,7 @@ const CreatePage = ({ className }: any) => {
                   resetInput={resetInput}
                   handleSubmit={handleSubmit}
                   pending={pending}
+                  batchDescription={description}
                   totalImagesRequested={totalImagesRequested}
                   loggedIn={loggedIn}
                   totalKudosCost={totalKudosCost}
@@ -594,6 +595,7 @@ const CreatePage = ({ className }: any) => {
           resetInput={resetInput}
           handleSubmit={handleSubmit}
           pending={pending}
+          batchDescription={description}
           totalImagesRequested={totalImagesRequested}
           loggedIn={loggedIn}
           totalKudosCost={totalKudosCost}

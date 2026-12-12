@@ -186,7 +186,11 @@ test('opening the app refreshes activity immediately, before the periodic heartb
   })
   await mockBackend(page)
   await page.goto('/artbot/create')
-  await page.waitForLoadState('networkidle')
+  // Network idle can precede hydration. The synchronous startup sequence
+  // installs this hook immediately after publishing the visit timestamp.
+  await page.waitForFunction(
+    () => typeof window.DEBUG_PENDING_CACHE === 'function'
+  )
   expect(
     await page.evaluate(() => Number(localStorage.getItem('ArtBotLastActive')))
   ).toBeGreaterThanOrEqual(started)

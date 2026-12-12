@@ -8,7 +8,11 @@ import Panel from 'app/_components/Panel'
 import { trackEvent, trackGaEvent } from 'app/_api/telemetry'
 import { JobStatus } from '_types'
 import { cancelPendingJob, retryBatchJob } from 'app/_utils/batchJobs'
-import { batchRecoveryLabel, isBatchRequest } from 'app/_utils/batchRequests'
+import {
+  batchProgress,
+  batchRecoveryLabel,
+  isBatchRequest
+} from 'app/_utils/batchRequests'
 import { savePrompt } from 'app/_utils/promptUtils'
 import Linker from 'app/_components/Linker'
 import { useStore } from 'statery'
@@ -196,6 +200,9 @@ const PendingItem = memo(
                     Images: {jobDetails.batchSize}
                     {jobDetails.jobStatus !== JobStatus.Error &&
                       ` (${jobDetails.batchSavedIds?.length ?? 0} saved)`}
+                    {batchProgress(jobDetails) && (
+                      <div>{batchProgress(jobDetails)}</div>
+                    )}
                   </>
                 )}
                 {availableModels[jobDetails.models[0]]?.count <=
@@ -377,7 +384,9 @@ const PendingItem = memo(
                     <Button onClick={handleRetryJob}>
                       {isBatchRequest(jobDetails) && serverHasJob
                         ? 'Check status'
-                        : 'Retry?'}
+                        : isBatchRequest(jobDetails)
+                          ? 'Request again'
+                          : 'Retry?'}
                     </Button>
                   ) : null}
                   <Button
@@ -428,6 +437,8 @@ function arePropsEqual(oldProps: any = {}, newProps: any = {}) {
     oldJobDetails.jobId === newJobDetails.jobId &&
     oldJobDetails.jobStatus === newJobDetails.jobStatus &&
     batchRecoveryLabel(oldJobDetails) === batchRecoveryLabel(newJobDetails) &&
+    batchProgress(oldJobDetails) === batchProgress(newJobDetails) &&
+    oldJobDetails.errorMessage === newJobDetails.errorMessage &&
     oldJobDetails.batchSize === newJobDetails.batchSize &&
     oldJobDetails.batchSavedIds?.length ===
       newJobDetails.batchSavedIds?.length &&

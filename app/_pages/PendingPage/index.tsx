@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { useEffectOnce } from 'app/_hooks/useEffectOnce'
 import AppSettings from 'app/_data-models/AppSettings'
@@ -14,15 +14,15 @@ import PageTitle from 'app/_components/PageTitle'
 import styles from './pendingPage.module.css'
 import {
   deletePendingJob,
-  deletePendingJobs,
-  getAllPendingJobs,
-  pendingJobsRevision
+  deletePendingJobs
 } from 'app/_controllers/pendingJobsCache'
 import FlexRow from 'app/_components/FlexRow'
 import { IconFilter, IconInfoTriangle, IconSettings } from '@tabler/icons-react'
 import { Button } from 'app/_components/Button'
 import FilterOptions from './FilterOptions'
-import { filterPendingBuckets } from 'app/_modules/PendingPanel/usePendingJobs'
+import usePendingJobs, {
+  filterPendingBuckets
+} from 'app/_modules/PendingPanel/usePendingJobs'
 import Accordion from 'app/_components/Accordion'
 import AccordionItem from 'app/_components/AccordionItem'
 import MaxWidth from 'app/_components/MaxWidth'
@@ -30,7 +30,6 @@ import PendingSettings from './PendingSettings'
 import ClearJobs from './ClearJobs'
 import clsx from 'clsx'
 import VirtualListContainer from './VirtualListContainer'
-import TextButton from 'app/_components/TextButton'
 
 const PendingPage = () => {
   const [filter, setFilter] = useState('all')
@@ -39,87 +38,14 @@ const PendingPage = () => {
   const [showFilterDropdown, setShowFilterDropdown] = useState(false)
   const [showSettingsDropdown, setShowSettingsDropdown] = useState(false)
 
-  const [pendingImages, setPendingImages] = useState<CreateImageRequest[]>([])
-  const [pendingJobUpdateTimestamp] = useState(0)
-  const [initLoad, setInitLoad] = useState(true)
-
-  useEffect(() => {
-    if (!initLoad) {
-      setInitLoad(false)
-    }
-  }, [initLoad])
-
-  useEffect(() => {
-    let lastRevision = -1
-    const interval = setInterval(() => {
-      if (lastRevision === pendingJobsRevision()) return
-      lastRevision = pendingJobsRevision()
-      setPendingImages(getAllPendingJobs())
-      setInitLoad(false)
-    }, 250)
-
-    return () => {
-      clearInterval(interval)
-    }
-  }, [pendingJobUpdateTimestamp])
-
-  const processPending = useCallback(() => {
-    const done: any = []
-    const processing: any = []
-    const queued: any = []
-    const waiting: any = []
-    const error: any = []
-
-    pendingImages.forEach((job: any) => {
-      if (job.jobStatus === JobStatus.Done) {
-        done.push(job)
-      }
-
-      if (job.jobStatus === JobStatus.Processing) {
-        processing.push(job)
-      }
-
-      if (
-        job.jobStatus === JobStatus.Queued ||
-        job.jobStatus === JobStatus.Requested
-      ) {
-        queued.push(job)
-      }
-
-      if (job.jobStatus === JobStatus.Waiting) {
-        waiting.push(job)
-      }
-
-      if (job.jobStatus === JobStatus.Error) {
-        error.push(job)
-      }
-    })
-
-    return [done, processing, queued, waiting, error]
-  }, [pendingImages])
-
-  const [done = [], processing = [], queued = [], waiting = [], error = []] =
-    processPending()
-
-  const inProgress = [].concat(processing, queued, waiting)
-
-  const sorted = filterPendingBuckets(filter, [
-    done,
-    processing,
-    queued,
-    waiting,
-    error
-  ]).sort((a: any = {}, b: any = {}) => {
-    if (a.id < b.id) {
-      return -1
-    }
-
-    if (a.id > b.id) {
-      return 1
-    }
-
-    return 0
-  })
+  const buckets = usePendingJobs()
+  const [done, processing, queued, waiting, error] = buckets
+  const count = buckets.reduce((total, group) => total + group.length, 0)
+  const sorted = useMemo(
+    () =>
+      [...filterPendingBuckets(filter, buckets)].sort((a, b) => a.id - b.id),
+    [filter, buckets]
+  )
 
   const jobsInProgress = processing.length + queued.length
 
@@ -161,15 +87,7 @@ const PendingPage = () => {
     }
   }, [validatePending, verifyImagesExist])
 
-  // let listHeight = 500
-
-  // if (isInstalledPwa() && size.height) {
-  //   listHeight = size.height - 276
-  // } else if (size.height) {
-  //   listHeight = size.height - 240
-  // }
-
-  let titleDescript = `All images (${pendingImages.length})`
+  let titleDescript = `All images (${count})`
 
   if (filter === 'processing') {
     titleDescript = `Processing (${jobsInProgress})`
@@ -215,8 +133,8 @@ const PendingPage = () => {
           <FilterOptions
             filter={filter}
             setFilter={setFilter}
-            jobs={processPending()}
-            jobCount={pendingImages.length}
+            jobs={buckets}
+            jobCount={count}
             setShowFilterDropdown={setShowFilterDropdown}
           />
         )}
@@ -224,7 +142,7 @@ const PendingPage = () => {
           <PendingSettings setShowSettingsDropdown={setShowSettingsDropdown} />
         )}
         <FlexRow>
-          <ClearJobs filter={filter} pendingImages={pendingImages} />
+          <ClearJobs filter={filter} />
         </FlexRow>
         <FlexRow gap={4} style={{ justifyContent: 'flex-end' }}>
           <Button onClick={() => setShowFilterDropdown(true)}>
@@ -276,39 +194,23 @@ const PendingPage = () => {
         <VirtualListContainer
           completedJobs={done}
           items={sorted}
-          jobsInProgress={inProgress.length > 0}
+          jobsInProgress={jobsInProgress + waiting.length > 0}
         />
 
-        {(pendingImages.length === 0 || sorted.length === 0) && (
+        {(count === 0 || sorted.length === 0) && (
           <div
             className={clsx(
               styles.ListWrapper,
-              pendingImages.length > 0 && styles.ListWrapperHasItems
+              count > 0 && styles.ListWrapperHasItems
             )}
           >
-            {pendingImages.length === 0 && (
+            {count === 0 && (
               <div style={{ padding: '16px 16px 12px 0' }}>
                 No images pending.{' '}
                 <Linker href="/" style={{ color: 'rgb(34 211 238)' }}>
                   Why not create something?
                 </Linker>
               </div>
-            )}
-
-            {pendingImages.length === 0 && done.length > 0 && (
-              <>
-                <PageTitle as="h2">Recently completed images</PageTitle>
-                <div className="mb-2">
-                  <TextButton
-                    onClick={() => {
-                      deletePendingJobs(JobStatus.Done)
-                      deleteDoneFromPending()
-                    }}
-                  >
-                    Clear all completed
-                  </TextButton>
-                </div>
-              </>
             )}
           </div>
         )}
