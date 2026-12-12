@@ -8,7 +8,7 @@ import Panel from 'app/_components/Panel'
 import { trackEvent, trackGaEvent } from 'app/_api/telemetry'
 import { JobStatus } from '_types'
 import { cancelPendingJob, retryBatchJob } from 'app/_utils/batchJobs'
-import { isBatchRequest } from 'app/_utils/batchRequests'
+import { batchRecoveryLabel, isBatchRequest } from 'app/_utils/batchRequests'
 import { savePrompt } from 'app/_utils/promptUtils'
 import Linker from 'app/_components/Linker'
 import { useStore } from 'statery'
@@ -126,11 +126,15 @@ const PendingItem = memo(
       return null
     }
 
+    const recoveryLabel = batchRecoveryLabel(jobDetails)
     const jobDone = jobDetails.jobStatus === JobStatus.Done
     const minJobWaitTime =
       4 * jobDetails.initWaitTime < 60 ? 60 : 4 * jobDetails.initWaitTime
     const jobStalled =
-      elapsedTimeSec > minJobWaitTime && !jobDone && remainingTime < 3
+      !recoveryLabel &&
+      elapsedTimeSec > minJobWaitTime &&
+      !jobDone &&
+      remainingTime < 3
 
     const currentTimestamp = Date.now() / 1000
     const jobTimestamp = jobDetails.timestamp / 1000
@@ -229,7 +233,8 @@ const PendingItem = memo(
               ) : null}
             </div>
           ) : null}
-          {isPossible === false &&
+          {!recoveryLabel &&
+          isPossible === false &&
           jobDetails.jobStatus !== JobStatus.Processing &&
           jobDetails.jobStatus !== JobStatus.Done ? (
             <div className="mt-2 font-mono text-xs text-amber-400">
@@ -251,14 +256,16 @@ const PendingItem = memo(
           ) : null}
           <div className={styles.InfoDetails}>
             <div className="flex flex-col justify-end flex-grow">
-              {jobDetails.jobStatus === JobStatus.Requested && (
-                <div className="w-full mt-2 font-mono text-xs">
-                  Image requested
-                  <br />
-                  Waiting for response...
-                </div>
-              )}
-              {jobDetails.jobStatus === JobStatus.Queued && (
+              {recoveryLabel && <div role="status">{recoveryLabel}</div>}
+              {!recoveryLabel &&
+                jobDetails.jobStatus === JobStatus.Requested && (
+                  <div className="w-full mt-2 font-mono text-xs">
+                    Image requested
+                    <br />
+                    Waiting for response...
+                  </div>
+                )}
+              {!recoveryLabel && jobDetails.jobStatus === JobStatus.Queued && (
                 <div className="w-full mt-2 font-mono text-xs">
                   Request queued{' '}
                   {isNaN(jobDetails.queue_position) ? null : (
@@ -277,16 +284,17 @@ const PendingItem = memo(
                   )}
                 </div>
               )}
-              {jobDetails.jobStatus === JobStatus.Processing && (
-                <div className="w-full mt-2 font-mono text-xs">
-                  Processing
-                  <br />
-                  Estimated time remaining: {jobDetails.wait_time}s (
-                  {pctComplete.toFixed(0)}
-                  %)
-                </div>
-              )}
-              {jobDetails.jobStatus === JobStatus.Waiting && (
+              {!recoveryLabel &&
+                jobDetails.jobStatus === JobStatus.Processing && (
+                  <div className="w-full mt-2 font-mono text-xs">
+                    Processing
+                    <br />
+                    Estimated time remaining: {jobDetails.wait_time}s (
+                    {pctComplete.toFixed(0)}
+                    %)
+                  </div>
+                )}
+              {!recoveryLabel && jobDetails.jobStatus === JobStatus.Waiting && (
                 <div className="w-full mt-2 font-mono text-xs">
                   Waiting to submit image request
                   <br />
@@ -385,7 +393,7 @@ const PendingItem = memo(
               )}
             </div>
           </div>
-          {serverHasJob && (
+          {!recoveryLabel && serverHasJob && (
             <div className={styles.ProgressBarPosition}>
               <ProgressBar pct={pctComplete} />
             </div>
@@ -413,6 +421,7 @@ function arePropsEqual(oldProps: any = {}, newProps: any = {}) {
   return (
     oldJobDetails.jobId === newJobDetails.jobId &&
     oldJobDetails.jobStatus === newJobDetails.jobStatus &&
+    batchRecoveryLabel(oldJobDetails) === batchRecoveryLabel(newJobDetails) &&
     oldJobDetails.batchSize === newJobDetails.batchSize &&
     oldJobDetails.batchSavedIds?.length ===
       newJobDetails.batchSavedIds?.length &&
