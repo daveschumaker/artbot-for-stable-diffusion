@@ -17,10 +17,11 @@ import {
   setI2iUploaded
 } from 'app/_store/canvasStore'
 import { userInfoStore } from 'app/_store/userStore'
+import { nearestWholeMultiple } from 'app/_utils/imageUtils'
 import {
-  countImagesToGenerate,
-  nearestWholeMultiple
-} from 'app/_utils/imageUtils'
+  submissionModels,
+  summarizeSubmission
+} from 'app/_utils/submissionPlan'
 import { SourceProcessing } from 'app/_utils/promptUtils'
 import ActionPanel from 'app/_pages/CreatePage/ActionPanel'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -148,7 +149,8 @@ const ControlNetPage = () => {
     })
   }
 
-  const totalImagesRequested = countImagesToGenerate(input)
+  const { images: totalImagesRequested, description } =
+    summarizeSubmission(input)
 
   const [errors, setErrors] = useComponentState(
     {} as { [key: string]: boolean }
@@ -173,7 +175,7 @@ const ControlNetPage = () => {
       return
     }
 
-    const inputToSubmit = { ...input }
+    const inputToSubmit = { ...input, models: submissionModels(input) }
 
     const result = await createImageJob(new CreateImageRequest(inputToSubmit))
     if (!result.success) {
@@ -370,6 +372,7 @@ const ControlNetPage = () => {
         handleSubmit={handleSubmit}
         pending={pending}
         totalImagesRequested={totalImagesRequested}
+        batchDescription={description}
         loggedIn={loggedIn}
         totalKudosCost={totalKudosCost}
         kudosPerImage={kudosPerImage}

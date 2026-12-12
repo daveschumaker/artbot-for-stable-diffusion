@@ -10,6 +10,9 @@ request per image.
 ArtBot plans the requests for a submission before writing them to the pending queue.
 All models, permutations and chunks enter IndexedDB in one transaction. If a write
 fails, the form keeps the prompt so the entire submission can be retried.
+Create shows both the image count and the planned number of Horde requests.
+For up to six requests it also shows the sizes, such as 20 + 20 + 5.
+It explains when random choices require separate requests.
 
 - Each model of a multi-model request, and each multi-steps, multi-guidance,
   multi-clip, multi-denoise, sampler or prompt-matrix permutation, is still
@@ -39,7 +42,11 @@ slightly overstates a batch.
 `/status` reports `kudos` as the running total for the images finished so far.
 Each newly saved image gets an equal share of the kudos not yet attributed
 (`batchKudosAssigned` on the request row), so the saved values add up to the
-Horde's total however the images arrive.
+Horde's total however the images arrive. ArtBot also records the running
+request cost separately as `batchKudosTotal`. If a download fails permanently,
+the first surviving gallery image carries any unassigned cost and records
+the request total in `hordeRequestKudos`. An Error card shows the reported
+total even when no image survived. A replacement request starts its own total.
 
 ## Data
 
@@ -74,7 +81,17 @@ copying the finished image loads the full gallery record by generation ID.
 
 ## Lifecycle
 
-`app/_utils/batchJobs.ts`. `checkCurrentJob` hands batch rows to it.
+`checkCurrentJob` hands batch rows to `app/_utils/batchJobs.ts` for polling
+and cancellation. `batchState.ts` describes the request state and cost sharing,
+`batchResults.ts` handles collection and completion, and `batchDownloads.ts`
+handles downloads and serialized saves.
+
+The concurrency setting limits new submissions. Every claim counts outstanding
+POSTs and accepted jobs in the same IndexedDB write transaction. Reducing the
+limit leaves accepted requests polling. Tabs broadcast changed row IDs after
+commit and reconcile the queue on focus or primary takeover. Both Pending
+views reuse unchanged Done cards and show counts for saved, processing and
+waiting images.
 
 1. `/check` updates progress. A batch reports counts such as `processing: 3`.
    Each batch `/check`, `/status` and cancellation `DELETE` attempt has a
@@ -84,15 +101,18 @@ copying the finished image loads the full gallery record by generation ID.
    request is done or faulted, and at most every 15 seconds while images are
    still arriving (the Horde allows 10 status calls a minute per request).
    The request row records the fetch time so reloads and tab handoffs keep the interval.
-3. Each generation not already in the library (checked in IndexedDB, so a
-   second tab doesn't save it twice) is downloaded, stamped with the prompt
-   and saved.
+3. ArtBot checkpoints the status and download URLs before collecting images.
+   Up to three downloads run at once per tab. Saves run one at a time, with
+   an IndexedDB duplicate check, while other requests continue polling.
 4. Censored or faulted generations are skipped one at a time instead of
-   failing the whole request. A failed download is retried for two minutes.
+   failing the whole request. An ordinary failed download is retried for two
+   minutes from the first failure, including time spent reloading. A 404 can
+   still recover a known image URL. These retries do not submit new work.
 5. When every image is saved, the request row is removed. Otherwise it stays
    as an Error row whose `batchSize` is the number still missing, with a
    message such as "2 of 3 images were saved. 1 couldn't be: 1 censored by the
-   worker. Retry to request 1 more." Retry pays only for those.
+   worker. Retry to request 1 more." Request again submits only the missing
+   images and may cost additional kudos.
 6. A 404 before anything is saved fails the request after a minute. After
    some images are saved, the rest are reported as not returned.
 7. Cancelling during submission records the intent until the Horde returns its
@@ -105,8 +125,9 @@ copying the finished image loads the full gallery record by generation ID.
    copy survives and the Horde returns 404, Pending shows the unresolved result.
    Unavailable final download URLs back off from five seconds to one minute.
    Cancelling that row
-   again offers to discard the remaining images. Clearing pending jobs uses
-   the same recovery path for queued batches and leaves processing jobs alone.
+   again offers to discard the remaining images. Clearing pending jobs starts
+   cancellation for each queued batch without waiting for the others to save
+   their images. It leaves processing jobs alone.
 
 After a successful POST, ArtBot keeps the returned Horde ID in memory and in
 a small local storage receipt until IndexedDB commits it to the pending row.

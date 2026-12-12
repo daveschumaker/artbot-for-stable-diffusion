@@ -38,8 +38,8 @@ test('a delayed enqueue preserves a newer draft with batching off', async ({
   await prompt.fill('submitted prompt')
   await page.evaluate(() => {
     const db = (window as any)._artbotDb
-    const original = db.pending.add.bind(db.pending)
-    db.pending.add = async (...args: any[]) => {
+    const original = db.pending.bulkAdd.bind(db.pending)
+    db.pending.bulkAdd = async (...args: any[]) => {
       await db.constructor.waitFor(
         new Promise((resolve) => {
           ;(window as any).finishEnqueue = resolve

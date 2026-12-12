@@ -28,11 +28,38 @@ export const batchRecoveryLabel = (
     jobStatus?: JobStatus
     batchCancelStatus?: unknown
     batchCancelRequested?: boolean
+    batchFirstFailures?: Record<string, number>
   }
 ) => {
   if (!isBatchRequest(job) || job.jobStatus === JobStatus.Error) return
   if (job.batchCancelStatus) return 'Saving finished images…'
   if (job.batchCancelRequested) return 'Cancelling…'
+  if (job.batchFirstFailures && Object.keys(job.batchFirstFailures).length)
+    return 'Retrying download · no new request'
+}
+
+export function batchProgress(
+  job: Partial<import('./batchState').PendingBatch>
+) {
+  if (!isBatchRequest(job)) return
+  if (job.jobStatus === JobStatus.Error) {
+    const cost = job.batchKudosTotal
+      ? 'Horde cost ' + Number(job.batchKudosTotal.toFixed(2)) + ' kudos. '
+      : ''
+    return cost + 'Retry sends a new request and may cost kudos.'
+  }
+  if (
+    job.batchCancelStatus ||
+    job.batchCancelRequested ||
+    job.batchProcessing === undefined
+  )
+    return
+  return (
+    job.batchProcessing +
+    ' processing · ' +
+    (job.batchWaiting ?? 0) +
+    ' waiting'
+  )
 }
 
 /** The `n` to send for a pending row. Anything that isn't a batch row is 1. */

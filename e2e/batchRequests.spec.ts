@@ -294,6 +294,7 @@ test('requests several images as one batch and saves each image', async ({
   await expect(
     page.getByText('Images: 5 (2 saved)', { exact: false }).first()
   ).toBeVisible()
+  await expect(page.getByText('1 processing · 2 waiting').first()).toBeVisible()
   horde.finish('batch-1', 3)
   await expect
     .poll(() => completedIds(page), { timeout: 30000 })

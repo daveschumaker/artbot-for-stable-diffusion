@@ -23,7 +23,11 @@ import {
   updatePendingJobV2
 } from 'app/_controllers/pendingJobsCache'
 import { cancelPendingJob } from 'app/_utils/batchJobs'
-import { batchRecoveryLabel, isBatchRequest } from 'app/_utils/batchRequests'
+import {
+  batchProgress,
+  batchRecoveryLabel,
+  isBatchRequest
+} from 'app/_utils/batchRequests'
 import {
   IconAlertTriangle,
   IconHeart,
@@ -239,6 +243,7 @@ const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
                   images saved
                 </div>
               )}
+            {batchProgress(imageJob) && <div>{batchProgress(imageJob)}</div>}
             {imageJob.jobStatus === JobStatus.Error && (
               <>
                 <div className="font-[700]">Error</div>
