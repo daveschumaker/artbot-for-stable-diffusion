@@ -5,15 +5,17 @@ import {
   IconDeviceDesktopAnalytics
 } from '@tabler/icons-react'
 import { basePath } from 'BASE_PATH'
-import Link from 'next/link'
+import Link from 'app/_components/NavigationLink'
+import dynamic from 'next/dynamic'
 import { useState } from 'react'
 import Modal from '../Modal'
-import HordeInfo from './HordeInfo'
 import { useModal } from '@ebay/nice-modal-react'
 import UserKudos from './UserKudos'
 import MenuButton from './MenuButton'
 import styles from './headerNav.module.css'
 import UserWarning from './UserWarning'
+
+const HordeInfo = dynamic(() => import('./HordeInfo'))
 
 function ListItem({
   href,

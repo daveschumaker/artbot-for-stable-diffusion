@@ -1,7 +1,7 @@
 'use client'
 import { usePathname } from 'next/navigation'
 
-import Link from 'next/link'
+import Link from 'app/_components/NavigationLink'
 import { useStore } from 'statery'
 import {
   appInfoStore,
