@@ -10,23 +10,13 @@ import { addPendingJobToDexie } from './db'
 import { db } from 'app/_db/dexie'
 import { splitIntoRequests } from './batchRequests'
 
+import { batchFields } from './batchState'
+
 const BATCH_FIELDS = [
-  'batchSize',
-  'batchSavedIds',
-  'batchFailures',
-  'batchKudosAssigned',
-  'batchStatusFetchedAt',
-  'batchDownloadRetryDelay',
-  'batchDownloadRetryAt',
-  'batchCancelStatus',
-  'batchCancelRequested',
-  'batchCancelRetryAt',
-  'batchCancelRetryDelay',
-  'batchFinished',
-  'batchProcessing',
-  'batchWaiting',
+  ...batchFields,
   'batchIndex',
-  'hordeRequestId'
+  'hordeRequestId',
+  'hordeRequestKudos'
 ]
 
 const batchingEnabled = () => AppSettings.get('batchImageRequests') === true

@@ -1147,12 +1147,98 @@ describe('batched image requests', () => {
       expect(app.cache.getPendingJob('horde-1')).toBeUndefined()
     })
 
-    it('gives up on an image that still fails to download after two minutes', async () => {
+    it('recovers known URLs after reload and a 404 without a new paid request', async () => {
+      await submitBatch(2)
+      horde.finishAll('horde-1')
+      mockImages.validUrls = new Set(['https://r2.example.com/horde-1-0.webp'])
+      await poll()
+      const row = app.cache.getPendingJob('horde-1')
+      expect(row.batchFirstFailures['horde-1-img-1']).toBeGreaterThan(0)
+      expect(row.batchKudosTotal).toBe(20)
+      app.dexie.close()
+      jest.resetModules()
+      app = load()
+      stubBrowserImageHelpers()
+      await app.cache.initLoadPendingJobsFromDb()
+      horde.requests.get('horde-1')!.gone = true
+      mockImages.validUrls = null
+      await poll()
+      const images = await savedImages()
+      expect(images.map((image: any) => image.kudos)).toEqual([10, 10])
+      expect(images[1]).not.toHaveProperty('batchResult')
+      expect(images[1]).not.toHaveProperty('batchFirstFailures')
+      expect(app.cache.getPendingJob('horde-1')).toBeUndefined()
+      expect(horde.submissions).toHaveLength(1)
+    })
+
+    it('shares three download slots and polls another request before release', async () => {
+      await submitBatch(5)
+      await queue({ numImages: 2 })
+      await submitAll()
+      horde.finishAll('horde-1')
+      horde.finishAll('horde-2')
+      const download = require('app/_api/getFinishedImage').fetchImageFromUrl
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      download.mockImplementation(async () => {
+        await gate
+        return 'RAW'
+      })
+      const pass = app.controller.checkMultiPendingJobs()
+      try {
+        await waitFor(() => expect(horde.statusCalls).toBe(2))
+        expect(download).toHaveBeenCalledTimes(3)
+      } finally {
+        release()
+        await pass
+      }
+      expect(await savedImages()).toHaveLength(7)
+    })
+
+    it('sends all queued cancellations before the first result downloads', async () => {
+      await submitBatch(2)
+      await queue({ numImages: 2 })
+      await submitAll()
+      for (const row of allCached()) {
+        await app.cache.updatePendingJobV2({
+          ...row,
+          jobStatus: JobStatus.Queued
+        })
+        horde.finish(row.jobId, 1)
+      }
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      require('app/_api/getFinishedImage').fetchImageFromUrl.mockImplementation(
+        async () => {
+          await gate
+          return 'RAW'
+        }
+      )
+      const clearing = app.database.deleteAllPendingJobs()
+      try {
+        await waitFor(() => expect(horde.deletes).toHaveLength(2))
+      } finally {
+        release()
+        await clearing
+      }
+      expect(await savedImages()).toHaveLength(2)
+    })
+
+    it('keeps the two-minute deadline and full cost across reload and a paid retry', async () => {
       await submitBatch(2)
       horde.finishAll('horde-1')
       mockImages.validUrls = new Set(['https://r2.example.com/horde-1-0.webp'])
       await poll()
 
+      app.dexie.close()
+      jest.resetModules()
+      app = load()
+      stubBrowserImageHelpers()
+      await app.cache.initLoadPendingJobsFromDb()
       advance(2 * 60 * 1000)
       await poll()
 
@@ -1164,6 +1250,23 @@ describe('batched image requests', () => {
       expect(app.cache.getPendingJob('horde-1').errorMessage).toContain(
         '1 failed to download'
       )
+      expect((await savedImages())[0]).toMatchObject({
+        kudos: 20,
+        hordeRequestKudos: 20
+      })
+      const failed = app.cache.getPendingJob('horde-1')
+      expect(failed.batchKudosTotal).toBe(20)
+      expect(failed.batchResult).toBeUndefined()
+      await app.batchJobs.retryBatchJob(failed)
+      await app.controller.fetchPendingImageJobs()
+      await submitAll()
+      expect(horde.submissions.map((body) => body.params.n)).toEqual([2, 1])
+      mockImages.validUrls = null
+      horde.finishAll('horde-2')
+      await poll('horde-2')
+      expect((await savedImages()).map((image: any) => image.kudos)).toEqual([
+        20, 10
+      ])
     })
 
     it('does not save an image another tab already saved', async () => {
@@ -1403,6 +1506,34 @@ describe('batched image requests', () => {
       }
     )
 
+    it('keeps saving and publishing progress while one download is stalled', async () => {
+      await submitBatch(6)
+      horde.finishAll('horde-1')
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      require('app/_api/getFinishedImage').fetchImageFromUrl.mockImplementationOnce(
+        async () => {
+          await gate
+          return 'RAW'
+        }
+      )
+      const collecting = poll()
+      try {
+        await waitFor(() =>
+          expect(app.cache.getPendingJob('horde-1').batchSavedIds).toHaveLength(
+            5
+          )
+        )
+        expect(await savedImages()).toHaveLength(5)
+      } finally {
+        release()
+        await collecting
+      }
+      expect(await savedImages()).toHaveLength(6)
+    })
+
     it('releases a stalled body read and saves the following generation', async () => {
       await submitBatch(3)
       horde.finish('horde-1', 2)
@@ -1483,6 +1614,24 @@ describe('batched image requests', () => {
           k.startsWith('ArtBotBatchCancellation:')
         )
       ).toBe(false)
+    })
+
+    it('collects a previously unavailable URL when cancellation returns 404', async () => {
+      await submitBatch(3)
+      horde.finish('horde-1', 1)
+      mockImages.validUrls = new Set()
+      await poll()
+      mockImages.validUrls = null
+      horde.requests.get('horde-1')!.gone = true
+      advance(61000)
+      await app.batchJobs.cancelPendingJob(app.cache.getPendingJob('horde-1'))
+      expect(await savedImages()).toHaveLength(1)
+      expect(app.cache.getPendingJob('horde-1')).toMatchObject({
+        jobStatus: JobStatus.Error,
+        batchSize: 2,
+        errorMessage: expect.stringContaining("couldn't confirm")
+      })
+      expect(horde.submissions).toHaveLength(1)
     })
 
     it('keeps an unresolved cancellation visible and retries only missing images', async () => {

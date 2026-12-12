@@ -15,6 +15,7 @@ import {
   refreshPendingJobFromDb
 } from 'app/_controllers/pendingJobsCache'
 import { isBatchRequest } from './batchRequests'
+import { batchFields, type PendingBatch } from './batchState'
 import {
   batchAcknowledgements,
   rememberAcknowledgement,
@@ -620,6 +621,43 @@ export const rejectBatchSubmission = async (
   })
 }
 
+// Finalize exactly once. If an image could not be collected, keep its cost
+// with a surviving generation as well as the independent total on the error.
+export const settleBatch = (
+  job: PendingBatch,
+  failure?: { batchSize: number; errorMessage: string }
+) =>
+  db.transaction('rw', db.pending, db.completed, async () => {
+    const row: PendingBatch | undefined = await db.pending.get(job.id)
+    if (
+      !row ||
+      row.jobId !== job.jobId ||
+      ![JobStatus.Queued, JobStatus.Processing].includes(row.jobStatus)
+    )
+      return
+    const assigned = row.batchKudosAssigned || 0
+    const total = Math.max(assigned, row.batchKudosTotal || 0)
+    if (total > assigned) {
+      for (const id of row.batchSavedIds ?? []) {
+        const image = await db.completed.where('jobId').equals(id).first()
+        if (!image || image.hordeRequestId !== job.jobId) continue
+        await db.completed.update(image.id, {
+          kudos: (Number(image.kudos) || 0) + (total - assigned),
+          hordeRequestKudos: total
+        })
+        getImageDetails.delete(id)
+        break
+      }
+    }
+    if (!failure) return db.pending.delete(job.id)
+    await db.pending.update(job.id, {
+      ...Object.fromEntries(batchFields.map((field) => [field, undefined])),
+      ...failure,
+      batchKudosTotal: total,
+      jobStatus: JobStatus.Error
+    })
+  })
+
 export const retryFailedBatch = (id: number, jobId: string) =>
   db.transaction('rw', db.pending, async () => {
     const row = await db.pending.get(id)
@@ -630,6 +668,8 @@ export const retryFailedBatch = (id: number, jobId: string) =>
     ) {
       await db.pending.update(id, {
         jobStatus: JobStatus.Waiting,
+        errorMessage: undefined,
+        batchKudosTotal: undefined,
         batchCancelRequested: false
       })
     }
@@ -639,6 +679,7 @@ const acknowledgedRow = (row: any, jobId: string) => ({
   ...row,
   jobId,
   timestamp: Date.now(),
+  batchKudosTotal: undefined,
   batchStatusFetchedAt: undefined,
   jobStatus: JobStatus.Queued
 })
