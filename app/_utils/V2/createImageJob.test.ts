@@ -236,6 +236,18 @@ describe('createImageJob', () => {
     })
   })
 
+  it('keeps a legacy empty queue response from reporting success', async () => {
+    createPendingJobMock.mockResolvedValueOnce([])
+    const request = new CreateImageRequest(
+      new DefaultPromptInput({ prompt: 'a river' })
+    )
+    await expect(createImageJob(request)).resolves.toMatchObject({
+      success: false,
+      pendingJobArray: [],
+      message: 'No images to queue. Check your prompt.'
+    })
+  })
+
   it('should handle errors gracefully', async () => {
     createPendingJobMock.mockRejectedValueOnce(new Error('Mock Error')) // Simulate an error
     const newImageRequest = createBaseImageRequest()

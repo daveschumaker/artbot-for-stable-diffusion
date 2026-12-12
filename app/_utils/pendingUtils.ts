@@ -111,7 +111,7 @@ const addTriggerToPrompt = ({
   return prompt
 }
 
-const planPendingJobs = async (imageParams: CreateImageRequest) => {
+export const planPendingJobs = async (imageParams: CreateImageRequest) => {
   const { prompt } = imageParams
   const numImages = imageQuantity(imageParams.numImages)
 
@@ -172,7 +172,7 @@ const planPendingJobs = async (imageParams: CreateImageRequest) => {
 
 export const createPendingJobs = async (requests: CreateImageRequest[]) => {
   const rows = (await Promise.all(requests.map(planPendingJobs))).flat()
-  if (!rows.length) throw new Error('No images to queue')
+  if (!rows.length) return []
   const ids = await db.transaction(
     'rw',
     db.pending,
