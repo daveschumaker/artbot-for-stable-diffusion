@@ -17,7 +17,6 @@ import { handleApiKeyLogin } from 'app/_utils/hordeUtils'
 import { showSuccessToast } from 'app/_utils/notificationUtils'
 import NiceModal from '@ebay/nice-modal-react'
 import Modal from 'app/_componentsV2/Modal'
-import { initLoadPendingJobsFromDb } from 'app/_controllers/pendingJobsCache'
 import BackupActivityGuard from './BackupActivityGuard'
 import { backupBusy } from 'app/_backup/platform'
 
@@ -47,7 +46,6 @@ export default function AppInit() {
 
     initAppSettings()
     initDb()
-    initLoadPendingJobsFromDb()
     initPendingJobService()
     initializePrimaryWindowOnLoad()
 

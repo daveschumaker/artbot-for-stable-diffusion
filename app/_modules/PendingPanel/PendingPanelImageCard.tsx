@@ -12,10 +12,9 @@ import {
   setImageDetailsModalOpen,
   updateAdEventTimestamp
 } from 'app/_store/appStore'
-import { useModal } from '@ebay/nice-modal-react'
+import NiceModal from '@ebay/nice-modal-react'
 import placeholderImage from '../../../public/placeholder.gif'
 
-import ImageModal from '../ImageModal'
 import clsx from 'clsx'
 import {
   deletePendingJob,
@@ -38,16 +37,11 @@ import {
 import SpinnerV2 from 'app/_components/Spinner'
 import React, { useEffect, useState } from 'react'
 import { usePendingCardPreview } from './usePendingCardPreview'
-import PendingImageModal from './PendingImageModal'
-import AwesomeModalWrapper from '../AwesomeModal'
 import FlexRow from 'app/_components/FlexRow'
 import { base64toBlobUrl } from 'app/_utils/imageUtils'
 
 const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
   const [favorited, setFavorited] = useState(imageJob.favorited)
-
-  const imagePreviewModal = useModal(ImageModal)
-  const pendingImageModal = useModal(AwesomeModalWrapper)
 
   const [imageSrc, setImageSrc] = useState<string | undefined>()
 
@@ -106,25 +100,36 @@ const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
         className={styles.imageContainer}
         onClick={async () => {
           if (imageJob.jobStatus === JobStatus.Done) {
-            const imageDetails = await getImageDetails(imageJob.jobId)
+            const [{ default: ImageModal }, imageDetails] = await Promise.all([
+              import('../ImageModal'),
+              getImageDetails(imageJob.jobId)
+            ])
             setImageDetailsModalOpen(true)
 
-            imagePreviewModal.show({
+            NiceModal.show(ImageModal, {
               handleClose: () => {
                 updateAdEventTimestamp()
-                imagePreviewModal.remove()
+                NiceModal.remove(ImageModal)
               },
               imageDetails
             })
           } else {
-            const imageDetails = await getPendingJobDetails(imageJob.jobId)
+            const [
+              { default: AwesomeModalWrapper },
+              { default: PendingImageModal },
+              imageDetails
+            ] = await Promise.all([
+              import('../AwesomeModal'),
+              import('./PendingImageModal'),
+              getPendingJobDetails(imageJob.jobId)
+            ])
 
-            pendingImageModal.show({
+            NiceModal.show(AwesomeModalWrapper, {
               children: <PendingImageModal imageDetails={imageDetails} />,
               label: 'Pending image',
               handleClose: () => {
                 updateAdEventTimestamp()
-                pendingImageModal.remove()
+                NiceModal.remove(AwesomeModalWrapper)
               },
               style: { maxWidth: '768px' }
             })

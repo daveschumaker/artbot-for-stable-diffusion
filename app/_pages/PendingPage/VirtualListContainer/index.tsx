@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import styles from './virtualList.module.css'
 import { Virtuoso } from 'react-virtuoso'
 import Linker from 'app/_components/Linker'
+import DeferredCard from 'app/_modules/PendingPanel/DeferredCard'
 import PendingItem from 'app/_pages/PendingPage/PendingItem'
 import usePendingImageModal from '../usePendingImageModal'
 import { deletePendingJobFromDb } from 'app/_utils/db'
@@ -31,6 +32,8 @@ export default function VirtualListContainer({
 
   const renderRow = ({ index }: { index: any }) => {
     const job = items[index]
+
+    if (job?.deferred) return <DeferredCard key={job.id} id={job.id} />
 
     if (!job || !job.jobId) {
       return null
