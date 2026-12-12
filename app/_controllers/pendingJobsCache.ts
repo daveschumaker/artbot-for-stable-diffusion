@@ -31,7 +31,7 @@ declare global {
 }
 
 interface IPendingJob {
-  batchCancelStatus?: import('app/_utils/batchJobs').HordeStatus
+  batchCancelStatus?: import('app/_utils/batchState').HordeStatus
   parentJobId?: string
   id: number
   jobId?: string | undefined
@@ -83,7 +83,13 @@ export async function reconcilePendingJobs(changed?: number[]) {
 export function watchPendingCommits() {
   if (typeof BroadcastChannel === 'undefined') return
   const library = db
-  const channel = new BroadcastChannel('artbot-pending:' + library.name)
+  let channel: BroadcastChannel
+  try {
+    channel = new BroadcastChannel('artbot-pending:' + library.name)
+  } catch {
+    // Focus and primary takeover still reconcile a restricted browser.
+    return
+  }
   const transactions = new WeakMap<Transaction, Set<number>>()
   function record(tx: Transaction, id: number) {
     let keys = transactions.get(tx)
@@ -115,15 +121,31 @@ export function watchPendingCommits() {
     'deleting',
     (id: number, _item: unknown, tx: Transaction) => record(tx, id)
   )
-  channel.onmessage = ({ data }) => {
+  // A burst of per-image commits can touch the same request repeatedly.
+  // Serialize reads so an earlier snapshot cannot hide the final update.
+  const dirty = new Set<number>()
+  let reading = false
+  channel.onmessage = async ({ data }) => {
     if (
       library === db &&
       Array.isArray(data) &&
       data.every(Number.isSafeInteger)
-    )
-      void reconcilePendingJobs(data).catch((error) =>
+    ) {
+      for (const id of data) dirty.add(id)
+      if (reading) return
+      reading = true
+      try {
+        while (dirty.size && library === db) {
+          const ids = [...dirty]
+          dirty.clear()
+          await reconcilePendingJobs(ids)
+        }
+      } catch (error) {
         logDebug('Queue refresh deferred', error)
-      )
+      } finally {
+        reading = false
+      }
+    }
   }
 }
 

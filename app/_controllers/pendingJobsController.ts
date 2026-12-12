@@ -20,7 +20,8 @@ import {
 import { failStaleRequestedJobs } from 'app/_utils/db'
 import AppSettings from 'app/_data-models/AppSettings'
 let primary = false
-let refreshOnFocus = true
+let refreshOnFocus = false
+let retryRefreshAt = Infinity
 const polling = new Set<number>()
 
 let pendingJobs: any = []
@@ -51,13 +52,14 @@ export const fetchPendingImageJobs = async () => {
   const takeover = !primary && pageIsPrimaryWindow()
   primary = pageIsPrimaryWindow()
   if (takeover) refreshOnFocus = true
-  if (refreshOnFocus && isAppActive()) {
+  if ((refreshOnFocus || Date.now() >= retryRefreshAt) && isAppActive()) {
     refreshOnFocus = false
+    retryRefreshAt = Infinity
     try {
       await reconcilePendingJobs()
     } catch (error) {
       logDebug('Queue reconciliation deferred', error)
-      lastRecovery = 0
+      retryRefreshAt = Date.now() + 5000
     }
   }
   if (Date.now() - lastRecovery > 10000 && isAppActive()) {
