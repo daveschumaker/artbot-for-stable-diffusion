@@ -424,8 +424,7 @@ describe('image job lifecycle', () => {
         await app.controller.createImageJobs()
       }
 
-      // Two passes reach 4 active jobs, a third crosses the limit of 5.
-      expect(horde.submissions).toHaveLength(6)
+      expect(horde.submissions).toHaveLength(5)
     })
 
     it('holds the queue when paused', async () => {

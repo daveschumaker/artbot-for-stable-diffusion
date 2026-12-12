@@ -142,6 +142,10 @@ const requestImages = async (page: Page, prompt: string, count: number) => {
   await page.waitForLoadState('networkidle')
   await page.getByPlaceholder('Describe your image').fill(prompt)
   await page.locator('input[max="200"]:not([type="range"])').fill(String(count))
+  if (count === 45)
+    await expect(
+      page.getByText('45 images · 3 Horde requests (20 + 20 + 5)').first()
+    ).toBeVisible()
   await page.getByTitle('Create new image').first().click()
 }
 
@@ -398,6 +402,36 @@ test('splits more than 20 images into several batches', async ({ page }) => {
     .poll(async () => (await completedIds(page)).length, { timeout: 60000 })
     .toBe(45)
   expect(new Set(await completedIds(page)).size).toBe(45)
+})
+
+test('a tab opened before submission takes over without reloading', async ({
+  page,
+  context
+}) => {
+  const horde = createHorde()
+  await horde.install(page)
+  await enableBatching(page)
+  const other = await context.newPage()
+  await horde.install(other)
+  await other.goto('/artbot/pending')
+  await expect(other.getByText(/No images pending/).first()).toBeVisible()
+  await page.bringToFront()
+  await requestImages(page, 'handoff before submission', 3)
+  await expect.poll(() => horde.submissions.length).toBe(1)
+  await expect(other.getByText(/Images: 3/).first()).toBeVisible()
+  await page.close()
+  await other.bringToFront()
+  horde.finishAll()
+  await expect
+    .poll(() => completedIds(other), { timeout: 30000 })
+    .toHaveLength(3)
+  await expect(
+    other.getByRole('heading', { name: 'Image queue: All images (3)' })
+  ).toBeVisible()
+  await expect(
+    other.getByRole('button', { name: 'View' }).first()
+  ).toBeVisible()
+  expect(horde.submissions).toHaveLength(1)
 })
 
 test('two tabs share a batch without submitting it twice', async ({

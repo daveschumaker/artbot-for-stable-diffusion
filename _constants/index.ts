@@ -1,11 +1,8 @@
-import AppSettings from 'app/_data-models/AppSettings'
 import { IOrientation } from '_types'
 export const HORDE_PROD = 'https://aihorde.net'
 export const HORDE_DEV = 'https://dev.aihorde.net'
 export const CREATE_NEW_JOB_INTERVAL = 1500 // ms between new job requests
 export const RATE_IMAGE_CUTOFF_SEC = 900
-export const MAX_CONCURRENT_JOBS_ANON = AppSettings.get('maxConcurrency') || 5
-export const MAX_CONCURRENT_JOBS_USER = AppSettings.get('maxConcurrency') || 10
 export const MAX_IMAGES_PER_JOB = 200
 export const MAX_DIMENSIONS_LOGGED_IN = 3072
 export const MAX_DIMENSIONS_LOGGED_OUT = 1024
