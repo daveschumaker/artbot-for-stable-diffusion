@@ -43,7 +43,7 @@ assert.ok(
 const manifest = JSON.parse(
   await readFile(path.join(source.profile, 'source.json'), 'utf8')
 )
-await assertCompatible(manifest)
+await assertCompatible(manifest, process.env.ARTBOT_PROFILE_CHROMIUM)
 await assertClosed(profile)
 process.umask(0o077)
 const out = path.join(
@@ -66,6 +66,7 @@ const result = {
 }
 try {
   context = await chromium.launchPersistentContext(path.join(out, 'profile'), {
+    executablePath: process.env.ARTBOT_PROFILE_CHROMIUM,
     channel: 'chromium',
     headless: true,
     ...net.launchOptions

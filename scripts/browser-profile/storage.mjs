@@ -23,8 +23,7 @@ export function validateName(name) {
   return name
 }
 
-export async function browserIdentity() {
-  const executable = chromium.executablePath()
+export async function browserIdentity(executable = chromium.executablePath()) {
   const hash = createHash('sha256')
   for await (const chunk of createReadStream(executable)) hash.update(chunk)
   return {
@@ -38,8 +37,8 @@ export async function browserIdentity() {
   }
 }
 
-export async function assertCompatible(manifest) {
-  const current = await browserIdentity()
+export async function assertCompatible(manifest, executable) {
+  const current = await browserIdentity(executable)
   for (const key of ['sha256', 'version', 'platform', 'arch']) {
     if (current[key] !== manifest.browser[key])
       throw new Error(
@@ -143,7 +142,7 @@ export async function saveBaseline({ root, name, profile, browser }) {
   }
 }
 
-export async function cloneBaseline(root, name) {
+export async function cloneBaseline(root, name, executable) {
   validateName(name)
   const source = path.join(root, 'baselines', name)
   const manifest = JSON.parse(
@@ -151,7 +150,7 @@ export async function cloneBaseline(root, name) {
   )
   if (manifest.format !== 1 || manifest.origin !== 'https://tinybots.net')
     throw new Error('Unsupported baseline manifest.')
-  await assertCompatible(manifest)
+  await assertCompatible(manifest, executable)
   await assertClosed(path.join(source, 'profile'))
   if ((await treeHash(path.join(source, 'profile'))) !== manifest.profileSha256)
     throw new Error(

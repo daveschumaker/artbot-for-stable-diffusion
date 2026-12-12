@@ -147,6 +147,7 @@ async function audit(context, network, filename) {
 async function launch(profile, network, backend, errors) {
   await waitForProfileExit(profile)
   const context = await chromium.launchPersistentContext(profile, {
+    executablePath: process.env.ARTBOT_PROFILE_CHROMIUM,
     channel: 'chromium',
     headless: true,
     viewport: { width: 1440, height: 1000 },
@@ -161,7 +162,11 @@ async function launch(profile, network, backend, errors) {
 }
 async function lane(name, target) {
   const appPath = values[name + '-path']
-  const run = await cloneBaseline(root, values.baseline)
+  const run = await cloneBaseline(
+    root,
+    values.baseline,
+    process.env.ARTBOT_PROFILE_CHROMIUM
+  )
   const backend = createHorde({ basePath: appPath })
   const errors = []
   const result = (report.lanes[name] = {
@@ -309,9 +314,7 @@ async function lane(name, target) {
               .map((r) => r.batchSize ?? 1),
           prompt
         )
-      await expect
-        .poll(queued)
-        .toEqual(batching ? [10] : Array(10).fill(1))
+      await expect.poll(queued).toEqual(batching ? [10] : Array(10).fill(1))
       result.checks.push(
         batching
           ? 'the ten-image request retained as one batched request through fast navigation and reload'
