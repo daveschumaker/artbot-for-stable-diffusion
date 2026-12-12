@@ -45,7 +45,34 @@ let pendingJobs: IPendingJobs = {}
 let revision = 0
 export const pendingJobsRevision = () => revision
 
+const subscribers = new Set<() => void>()
+let frame: number | undefined
+
+export function subscribePendingJobs(refresh: () => void) {
+  subscribers.add(refresh)
+  return () => {
+    subscribers.delete(refresh)
+    if (!subscribers.size && frame !== undefined) {
+      cancelAnimationFrame(frame)
+      frame = undefined
+    }
+  }
+}
+
+// A reconciliation can change thousands of slots. Notify mounted lists once
+// per frame, after all synchronous mutations have finished.
+function markChanged() {
+  revision++
+  if (!subscribers.size || frame !== undefined) return
+  frame = requestAnimationFrame(() => {
+    frame = undefined
+    subscribers.forEach((refresh) => refresh())
+  })
+}
+
 const EAGER_DONE_LIMIT = 24
+export const INITIAL_SIDEBAR_CARDS = 4
+let visibleSidebars = 0
 const deferred = new Map<number, IPendingJob>()
 let timestampOrder = new Map<number, number>()
 
@@ -91,6 +118,16 @@ export async function reconcilePendingJobs(changed?: number[]) {
             (!index.sparse && before.get(id)?.jobStatus !== JobStatus.Done)
         )
       : changed ?? []
+    // On cold desktop visits the sidebar can mount before the index exists.
+    // Include its leading cards in the active-job read, in display order.
+    if (index?.sparse && visibleSidebars) {
+      let count = 0
+      for (const id of index.byTime) {
+        if (!index.done.has(id)) continue
+        if (!before.has(id) && !slots.has(id)) ids.push(id)
+        if (++count === INITIAL_SIDEBAR_CARDS) break
+      }
+    }
     const rows: (IPendingJob | undefined)[] = await library.pending.bulkGet(ids)
     return { index, ids, rows }
   })
@@ -102,10 +139,10 @@ export async function reconcilePendingJobs(changed?: number[]) {
   const apply = (id: number, row?: IPendingJob) => {
     if (!unchanged(id)) return
     const old = before.get(id)
-    if (deferred.delete(id)) revision++
+    if (deferred.delete(id)) markChanged()
     if (old?.jobId && old.jobId !== row?.jobId) {
       delete pendingJobs[old.jobId]
-      revision++
+      markChanged()
     }
     if (row?.jobId) refreshPolledBatch(row)
   }
@@ -120,27 +157,36 @@ export async function reconcilePendingJobs(changed?: number[]) {
         .map((id, rank) => [id, rank])
     )
     if (index.sparse) {
+      const fetched = new Set(ids)
       for (const id of index.done) {
-        if (!unchanged(id) || deferred.has(id)) continue
+        if (fetched.has(id) || !unchanged(id) || deferred.has(id)) continue
         const old = before.get(id)
         if (old?.jobStatus === JobStatus.Done) continue
         if (old?.jobId) delete pendingJobs[old.jobId]
         deferred.set(id, { id, jobStatus: JobStatus.Done, deferred: true })
-        revision++
+        markChanged()
       }
     }
   }
   ids.forEach((id, i) => apply(id, rows[i]))
 }
 
-// The desktop sidebar opens oldest first. Start just its leading cards if
-// the index is already ready. Any failure is retried by the visible row.
-export function primeDoneCards() {
+// If the sidebar mounts after the scan, warm the same cards while the list
+// mounts. Visible rows share these reads and can retry failed requests.
+export function registerQueueSidebar() {
+  visibleSidebars++
+  primeDoneCards()
+  return () => {
+    visibleSidebars--
+  }
+}
+
+function primeDoneCards() {
   if (!deferred.size) return
   let count = 0
   for (const id of timestampOrder.keys()) {
     void loadDoneCard(id).catch(() => {})
-    if (++count === 4) break
+    if (++count === INITIAL_SIDEBAR_CARDS) break
   }
 }
 
@@ -164,7 +210,7 @@ async function readDoneCard(id: number, slot: IPendingJob) {
   if (library !== db || deferred.get(id) !== slot) return
   deferred.delete(id)
   if (row?.jobId) setPendingJob(row)
-  else revision++
+  else markChanged()
 }
 
 // Send only changed primary keys, once the entire transaction has committed.
@@ -176,7 +222,7 @@ export function watchPendingCommits() {
     (id: number, _row: unknown, tx: Transaction) => {
       if (deferred.has(id))
         tx.on('complete', () => {
-          if (library === db && deferred.delete(id)) revision++
+          if (library === db && deferred.delete(id)) markChanged()
         })
     }
   )
@@ -284,7 +330,7 @@ export const initLoadPendingJobsFromDb = async () => {
   }
 
   await reconcilePendingJobs()
-  revision++
+  markChanged()
 }
 
 /**
@@ -305,7 +351,7 @@ export const refreshPendingJobFromDb = async (
     return
   }
 
-  revision++
+  markChanged()
   if (cachedJobId && (!row || row.jobId !== cachedJobId)) {
     delete pendingJobs[cachedJobId]
   }
@@ -316,7 +362,7 @@ export const refreshPendingJobFromDb = async (
 }
 
 export const deletePendingJobs = async (status?: any) => {
-  revision++
+  markChanged()
   if (!status || status === JobStatus.Done) {
     deferred.clear()
     timestampOrder.clear()
@@ -334,7 +380,7 @@ export const deletePendingJobs = async (status?: any) => {
 }
 
 export const deletePendingJob = async (jobId: string) => {
-  revision++
+  markChanged()
   delete pendingJobs[jobId]
   await deletePendingJobFromDb(jobId)
 }
@@ -396,7 +442,7 @@ export const setPendingJob = (pendingJob: IPendingJob) => {
   deferred.delete(pendingJob.id)
   logDebug('setPendingJob', pendingJob)
   const { jobId } = pendingJob
-  revision++
+  markChanged()
   pendingJobs[jobId] = cloneDeep(pendingJob)
 }
 
@@ -440,7 +486,7 @@ export const updatePendingJobV2 = (pendingJob: IPendingJob) => {
   logDebug('updatePendingJobV2', pendingJob)
 
   if (pendingJobs[jobId]) {
-    revision++
+    markChanged()
     pendingJobs[jobId] = cloneDeep(pendingJob)
 
     return updatePendingJobInDexie(pendingJob.id, Object.assign({}, pendingJob))
@@ -453,14 +499,14 @@ export const updatePendingJobProperties = (
 ) => {
   if (pendingJobs[jobId]) {
     const updated = { ...pendingJobs[jobId], ...updateObject }
-    revision++
+    markChanged()
     pendingJobs[jobId] = cloneDeep(updated)
   }
 }
 
 export const updatePendingJobId = (oldId: string = '', newId: string) => {
   if (oldId && newId && pendingJobs[oldId]) {
-    revision++
+    markChanged()
     pendingJobs[newId] = cloneDeep(pendingJobs[oldId])
     pendingJobs[newId].jobId = newId
     delete pendingJobs[oldId]
@@ -476,7 +522,7 @@ export const failWaitingSiblingsInCache = (
       job.parentJobId === parentJobId &&
       job.jobStatus === JobStatus.Waiting
     ) {
-      revision++
+      markChanged()
       job.jobStatus = JobStatus.Error
       job.errorMessage = errorMessage
     }

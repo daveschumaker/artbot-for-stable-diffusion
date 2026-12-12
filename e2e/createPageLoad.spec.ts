@@ -82,6 +82,60 @@ test('one draft read on startup and no reload when switching image panels', asyn
   expect(await page.evaluate(() => (window as any).draftReads)).toBe(0)
 })
 
+test('returning to Create restores the latest draft before mounting the sidebar', async ({
+  page
+}) => {
+  await mockBackend(page)
+  await page.setViewportSize({ width: 1400, height: 900 })
+  await page.goto('/artbot/create')
+  const sidebar = page.getByRole('button', { name: 'Filter image queue' })
+  await sidebar.waitFor()
+  const prompt = page.getByPlaceholder('Describe your image')
+  await prompt.fill('before leaving')
+  await page.waitForFunction(async () => {
+    const settings = (window as any)._artbotDb.settings
+    const row = await settings.where('name').equals('promptInput').first()
+    return row?.setting.prompt === 'before leaving'
+  })
+  const header = page.locator('header')
+  await header
+    .getByRole('link', { name: 'Settings', exact: true })
+    .first()
+    .click()
+  await page.locator('nav[aria-label="Settings sections"]').waitFor()
+  await page.evaluate(async () => {
+    const settings = (window as any)._artbotDb.settings
+    await settings.where('name').equals('promptInput').modify({
+      'setting.prompt': 'changed while away'
+    })
+    const where = settings.where.bind(settings)
+    settings.where = (query: any) => {
+      const collection = where(query)
+      if (query?.name === 'promptInput') {
+        const read = collection.toArray.bind(collection)
+        collection.toArray = async () => {
+          await new Promise<void>((resolve) => {
+            ;(window as any).releaseDraft = resolve
+          })
+          return read()
+        }
+      }
+      return collection
+    }
+  })
+  await header
+    .getByRole('link', { name: 'Create', exact: true })
+    .first()
+    .click()
+  await page.waitForFunction(() => !!(window as any).releaseDraft)
+  await expect(prompt).toBeDisabled()
+  await expect(sidebar).toHaveCount(0)
+  await page.evaluate(() => (window as any).releaseDraft())
+  await expect(prompt).toHaveValue('changed while away')
+  await expect(prompt).toBeEnabled()
+  await sidebar.waitFor()
+})
+
 test('a delayed enqueue preserves a newer draft with batching off', async ({
   page
 }) => {

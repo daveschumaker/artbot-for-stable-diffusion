@@ -10,6 +10,7 @@ import {
 import DeferredCard from './DeferredCard'
 import {
   compareDoneCards,
+  INITIAL_SIDEBAR_CARDS,
   pendingJobsRevision
 } from 'app/_controllers/pendingJobsCache'
 import styles from './pendingPanel.module.css'
@@ -114,6 +115,10 @@ export default function QueueContents() {
           <Virtuoso
             className={styles['virtual-list']}
             totalCount={filteredJobs.length}
+            initialItemCount={Math.min(
+              INITIAL_SIDEBAR_CARDS,
+              filteredJobs.length
+            )}
             style={{
               overflowY: 'auto',
               position: 'absolute',

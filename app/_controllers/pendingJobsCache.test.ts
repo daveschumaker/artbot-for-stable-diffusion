@@ -5,6 +5,8 @@ import {
   compareDoneCards,
   getActivePendingJobs,
   loadDoneCard,
+  registerQueueSidebar,
+  subscribePendingJobs,
   reconcilePendingJobs,
   createPanelSnapshotReader,
   initLoadPendingJobsFromDb,
@@ -66,6 +68,53 @@ describe('Pending Jobs Tests', () => {
     await db.pending.add(mockJob)
     await initLoadPendingJobsFromDb()
     expect(getPendingJob('123')).toEqual(mockJob)
+  })
+
+  it('reads only the first four chronological cards alongside active jobs for a mounted sidebar', async () => {
+    const history = Array.from({ length: 100 }, (_, index) => ({
+      id: index + 2,
+      jobId: 'done-' + index,
+      timestamp: 100 - index,
+      jobStatus: JobStatus.Done
+    }))
+    await db.pending.bulkAdd([mockJob, ...history])
+    const close = registerQueueSidebar()
+    const bulkGet = jest.spyOn(db.pending, 'bulkGet')
+    try {
+      await initLoadPendingJobsFromDb()
+      expect(bulkGet).toHaveBeenCalledTimes(1)
+      expect(bulkGet).toHaveBeenCalledWith([1, 101, 100, 99, 98])
+      expect(getActivePendingJobs()).toEqual([mockJob])
+      const cards = createPanelSnapshotReader()().done.sort(compareDoneCards)
+      expect(cards).toHaveLength(100)
+      expect(cards.slice(0, 4)).toEqual(history.slice(-4).reverse())
+      expect(cards.slice(4).every((card) => card.deferred)).toBe(true)
+      await reconcilePendingJobs()
+      expect(bulkGet).toHaveBeenLastCalledWith([1])
+    } finally {
+      bulkGet.mockRestore()
+      close()
+    }
+  })
+
+  it('notifies the list once per frame and cancels work on unmount', () => {
+    jest.useFakeTimers()
+    const refresh = jest.fn()
+    const unsubscribe = subscribePendingJobs(refresh)
+    try {
+      setPendingJob(mockJob)
+      updatePendingJobProperties(mockJob.jobId, { jobStatus: JobStatus.Done })
+      expect(refresh).not.toHaveBeenCalled()
+      jest.advanceTimersByTime(20)
+      expect(refresh).toHaveBeenCalledTimes(1)
+      setPendingJob(mockJob)
+      unsubscribe()
+      jest.advanceTimersByTime(500)
+      expect(refresh).toHaveBeenCalledTimes(1)
+    } finally {
+      unsubscribe()
+      jest.useRealTimers()
+    }
   })
 
   it('loads active requests and only the visible history on startup and takeover', async () => {
