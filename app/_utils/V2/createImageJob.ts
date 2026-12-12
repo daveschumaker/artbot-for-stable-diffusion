@@ -12,10 +12,12 @@ export const createImageJob = async (
 }> => {
   try {
     const pendingJobArray = expandSubmission(newImageRequest)
-    await createPendingJobs(
+    const queued = await createPendingJobs(
       pendingJobArray.length ? pendingJobArray : [newImageRequest]
     )
 
+    if (Array.isArray(queued) && !queued.length)
+      throw new SubmissionError('No images to queue. Check your prompt.')
     return { success: true, pendingJobArray }
   } catch (error) {
     return {
