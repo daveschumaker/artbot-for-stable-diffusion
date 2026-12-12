@@ -63,7 +63,7 @@ const ActionPanel = forwardRef<HTMLDivElement, Props>(
 
     const [, setLocked] = useLockedBody(false)
     const [showResetConfirmModal, setShowResetConfirmModal] = useState(false)
-    const [showDryRun, setShowDryRun] = useState(false)
+    const [quoteInput, setQuoteInput] = useState<typeof input | null>(null)
 
     function areThereCriticalErrors() {
       return (
@@ -194,23 +194,21 @@ const ActionPanel = forwardRef<HTMLDivElement, Props>(
                 {loggedIn && (
                   <Button
                     disabled={!input.prompt || Boolean(planError)}
-                    onClick={() => setShowDryRun(true)}
+                    title="Estimate with AI Horde"
+                    onClick={() => setQuoteInput(input)}
                     size="square-small"
                   >
                     <IconCalculator stroke={1.5} />
                   </Button>
                 )}
 
-                {showDryRun && (
+                {quoteInput === input && !planError && (
                   <DropdownOptions
-                    handleClose={() => setShowDryRun(false)}
+                    handleClose={() => setQuoteInput(null)}
                     title="Dry-run (kudos estimate)"
                     top="46px"
                   >
-                    <DryRunCalculator
-                      input={input}
-                      totalImagesRequested={totalImagesRequested}
-                    />
+                    <DryRunCalculator input={input} />
                   </DropdownOptions>
                 )}
               </div>
@@ -255,7 +253,7 @@ const ActionPanel = forwardRef<HTMLDivElement, Props>(
                       }}
                     >
                       {' '}
-                      Generation cost:{' '}
+                      Estimated total{' '}
                       <Linker href="/faq#kudos" passHref>
                         <>{totalKudosCost} kudos</>
                       </Linker>
@@ -266,7 +264,7 @@ const ActionPanel = forwardRef<HTMLDivElement, Props>(
                         justifyContent: 'flex-end'
                       }}
                     >
-                      Per image:
+                      Average per image
                       <Linker href="/faq#kudos" passHref>
                         <>{kudosPerImage} kudos</>
                       </Linker>

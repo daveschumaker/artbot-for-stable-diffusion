@@ -2,11 +2,14 @@ import { DEFAULT_SAMPLER_ARRAY, MAX_IMAGES_PER_JOB } from '_constants'
 import AppSettings from 'app/_data-models/AppSettings'
 import type CreateImageRequest from 'app/_data-models/CreateImageRequest'
 import { modelStore } from 'app/_store/modelStore'
+import type DefaultPromptInput from 'app/_data-models/DefaultPromptInput'
+import { settingsValues } from 'app/_data-models/settingsSchema'
+import { kudosCostV2 } from './kudosCost'
 import { promptMatrix } from './promptUtils'
 import { perImageReason, splitIntoRequests } from './batchRequests'
 
 type Values = string | number[]
-export interface PlanInput {
+interface PlanInput {
   numImages: number
   models?: string[]
   sampler?: string
@@ -130,6 +133,51 @@ export function modelPlan(
     addTrigger ? modelStore?.state?.modelDetails?.[model]?.trigger?.length : 0
   )
   return { addTrigger, sampler: selectedSampler, reason }
+}
+
+// Price only dimensions that affect the local formula. Prompt, guidance and
+// clip variants repeat the same price without expanding their combinations.
+export function estimateSubmission(input: DefaultPromptInput) {
+  const { axes, variants, count, models, error } = inspectSubmission(input)
+  if (error) return 0
+  const steps = axes.find((axis) => 'steps' in axis[0]) ?? [
+    { steps: input.steps }
+  ]
+  const samplers = axes.find((axis) => 'sampler' in axis[0]) ?? [
+    { sampler: input.sampler }
+  ]
+  const copies = variants / (steps.length * samplers.length)
+  const preferences = settingsValues(AppSettings.load())
+  const batching = preferences.batchImageRequests
+  const chunks = splitIntoRequests(count).length
+  let total = 0
+  for (const model of models) {
+    for (const option of samplers) {
+      const { sampler, reason } = modelPlan(
+        model,
+        models.length > 1,
+        option.sampler,
+        input.orientationType
+      )
+      const requests = batching && !reason ? chunks : count
+      for (const entry of steps) {
+        total += kudosCostV2({
+          preferences,
+          width: input.width,
+          height: input.height,
+          steps: entry.steps ?? input.steps,
+          postProcessors: input.post_processing,
+          samplerName: sampler ?? input.sampler,
+          usesControlNet: Boolean(input.control_type),
+          hasSourceImage: Boolean(input.source_image),
+          denoisingStrength: input.denoising_strength,
+          numImages: count * copies,
+          requests: requests * copies
+        })
+      }
+    }
+  }
+  return total
 }
 
 export function summarizeSubmission(input: PlanInput) {

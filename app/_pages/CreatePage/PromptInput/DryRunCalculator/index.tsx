@@ -1,48 +1,50 @@
-import { createImage } from 'app/_api/createImage'
+import type DefaultPromptInput from 'app/_data-models/DefaultPromptInput'
+import { quoteSubmission } from 'app/_api/quoteSubmission'
 import SpinnerV2 from 'app/_components/Spinner'
 import { useEffect, useState } from 'react'
 
 export default function DryRunCalculator({
-  input,
-  totalImagesRequested
+  input
 }: {
-  input: any
-  totalImagesRequested: number
+  input: DefaultPromptInput
 }) {
-  const [kudos, setKudos] = useState(0)
-  const [loading, setLoading] = useState(true)
-
-  const requestCalculation = async (params: any) => {
-    const data = await createImage(params)
-
-    if (data && data.kudos) {
-      setKudos(data.kudos)
-      setLoading(false)
-    }
-  }
-
+  const [quote, setQuote] =
+    useState<Awaited<ReturnType<typeof quoteSubmission>>>()
   useEffect(() => {
-    const imageParams = Object.assign({}, input, { dry_run: true })
-    requestCalculation(imageParams)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 30000)
+    let active = true
+    quoteSubmission(input, controller.signal)
+      .then((result) => {
+        if (active) setQuote(result)
+      })
+      .catch(() => {
+        if (active)
+          setQuote({
+            error: 'Horde estimate unavailable. Close and try again.'
+          })
+      })
+      .finally(() => clearTimeout(timer))
+    return () => {
+      active = false
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [input])
 
+  if (!quote) return <SpinnerV2 size={24} />
+  if (quote.total === undefined) return <p role="status">{quote.error}</p>
   return (
     <div style={{ fontSize: '12px', padding: '4px 0' }}>
-      {loading && <SpinnerV2 size={24} />}
-      {!loading && (
-        <>
-          <div style={{ paddingBottom: '8px' }}>
-            <div>
-              Estimated cost per image: <strong>{kudos} kudos</strong>
-            </div>
-            <div>
-              Total cost: <strong>{kudos * totalImagesRequested} kudos</strong>
-            </div>
-          </div>
-          <div style={{ fontSize: '12px' }}>(Cost fetched via AI Horde)</div>
-        </>
-      )}
+      <div>
+        Estimated total for {quote.images} images{' '}
+        <strong>{Number(quote.total.toFixed(2))} kudos</strong>
+      </div>
+      <div>
+        Average per image{' '}
+        <strong>{(quote.total / quote.images).toFixed(2)} kudos</strong>
+      </div>
+      <div>AI Horde dry run. Random settings may vary.</div>
     </div>
   )
 }

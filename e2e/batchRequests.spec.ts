@@ -150,6 +150,38 @@ const requestImages = async (page: Page, prompt: string, count: number) => {
   await page.getByTitle('Create new image').first().click()
 }
 
+test('the calculator quotes 20 + 20 + 5 with only two dry runs and no jobs', async ({
+  page
+}) => {
+  const horde = await mockBackend(page)
+  await page.route('**/api/v2/find_user', (route) =>
+    route.fulfill({
+      headers: CORS,
+      json: { username: 'quote-test', kudos: 100, records: {} }
+    })
+  )
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'appConfig',
+      JSON.stringify({ v: '1', apiKey: 'test-only', batchImageRequests: true })
+    )
+  })
+  await page.goto('/artbot/create')
+  await page.getByPlaceholder('Describe your image').fill('A river')
+  await page.locator('input[max="200"]:not([type="range"])').fill('45')
+  await page.getByTitle('Estimate with AI Horde').first().click()
+  await expect(
+    page.getByText('Estimated total for 45 images', { exact: false }).first()
+  ).toContainText('15 kudos')
+  expect(
+    horde.submissions.map(({ params, dry_run }) => [params.n, dry_run])
+  ).toEqual([
+    [20, true],
+    [5, true]
+  ])
+  expect(await db(page, 'return db.pending.count()')).toBe(0)
+})
+
 test('blank or excessive combinations cannot discard a draft or submit partial work', async ({
   page
 }) => {
@@ -476,6 +508,7 @@ test('two tabs share a batch without submitting it twice', async ({
   await horde.install(second)
   await second.goto('/artbot/pending')
   await second.bringToFront()
+  await second.waitForFunction(() => !!(window as any)._artbotDb?.completed)
   horde.finish('batch-1', 3)
   await page.bringToFront()
   horde.finishAll()

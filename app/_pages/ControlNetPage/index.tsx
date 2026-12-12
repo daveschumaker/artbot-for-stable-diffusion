@@ -20,6 +20,7 @@ import { userInfoStore } from 'app/_store/userStore'
 import { nearestWholeMultiple } from 'app/_utils/imageUtils'
 import {
   submissionModels,
+  estimateSubmission,
   summarizeSubmission
 } from 'app/_utils/submissionPlan'
 import { SourceProcessing } from 'app/_utils/promptUtils'
@@ -29,7 +30,6 @@ import Head from 'next/head'
 import { useEffectOnce } from 'app/_hooks/useEffectOnce'
 import AppSettings from 'app/_data-models/AppSettings'
 import { getInputCache } from 'app/_store/inputCache'
-import { kudosCostV2 } from 'app/_utils/kudosCost'
 import ControlNetOptions from 'app/_modules/AdvancedOptionsPanel/ControlNetOptions'
 import UpscalerOptions from 'app/_modules/AdvancedOptionsPanel/UpscalerOptions'
 import useComponentState from 'app/_hooks/useComponentState'
@@ -251,17 +251,7 @@ const ControlNetPage = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams])
 
-  const totalKudosCost = kudosCostV2({
-    width: input.width,
-    height: input.height,
-    steps: input.steps,
-    postProcessors: input.post_processing,
-    samplerName: input.sampler,
-    usesControlNet: input.control_type ? true : false,
-    hasSourceImage: input.source_image ? true : false,
-    denoisingStrength: input.denoising_strength,
-    numImages: totalImagesRequested
-  })
+  const totalKudosCost = loggedIn ? estimateSubmission(input) : 0
 
   const kudosPerImage =
     totalImagesRequested < 1 ||

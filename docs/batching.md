@@ -14,6 +14,13 @@ Create shows both the image count and the planned number of Horde requests.
 For up to six requests it also shows the sizes, such as 20 + 20 + 5.
 It explains when random choices require separate requests.
 
+Create and ControlNet count combinations before expanding them. The limit is
+1,000 images per submission across all models, prompt variants and settings,
+including when batching is off. A positive prompt must have text in every
+combination. For example, `sun {rising|}` is valid, while `{sun|}` leaves one
+prompt empty. Invalid plans keep the draft and queue nothing. Negative prompts
+can still be empty.
+
 - Each model of a multi-model request, and each multi-steps, multi-guidance,
   multi-clip, multi-denoise, sampler or prompt-matrix permutation, is still
   its own request. Each of those is then batched.
@@ -35,9 +42,13 @@ and reports one seed for all of them (real `n = 4` run: seeds
 identifies its worker batch, and rerunning that seed alone may not reproduce
 that exact image. Rows from single-image requests are unaffected.
 
-Kudos scale with `n` (dry runs, 512×512, 20 steps: 8 for one image, 30 for
-four, 146 for twenty), so the existing per-image estimate still applies. It
-slightly overstates a batch.
+The local kudos estimate accounts for step and sampler variants and applies
+fixed overhead once per planned request. It is approximate. The calculator
+uses AI Horde dry runs with the planned batch sizes. For 45 images it prices
+20 once, doubles that quote, then adds the quote for 5. It reuses prices
+across prompt and seed changes. Random choices may differ at submission.
+For more than ten distinct request types it shows a message and makes no
+calls. A failed or incomplete quote never displays a partial total.
 
 `/status` reports `kudos` as the running total for the images finished so far.
 Each newly saved image gets an equal share of the kudos not yet attributed
