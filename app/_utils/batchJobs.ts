@@ -580,7 +580,12 @@ const applyBatchCheck = async (
 }
 
 export const retryBatchJob = async (job: any) => {
-  if (job.jobStatus !== JobStatus.Error) return checkBatchJob(job)
+  if (
+    job.jobStatus === JobStatus.Queued ||
+    job.jobStatus === JobStatus.Processing
+  )
+    return checkBatchJob(job)
+  if (job.jobStatus !== JobStatus.Error) return
   await retryFailedBatch(job.id, job.jobId)
   await refreshPendingJobFromDb(job.id, job.jobId)
 }

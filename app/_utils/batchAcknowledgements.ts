@@ -1,29 +1,81 @@
 // A POST can succeed while IndexedDB is locked by a backup or out of space.
 // Keep only the returned ID until its pending-row transaction commits.
-const uncommitted = new Map<string, string>()
+const prefix = 'ArtBotBatchAcknowledgement:'
+interface Claim {
+  id: number
+  jobId: string
+  requestedAt?: number
+  batchSize?: number
+  parentJobId?: string
+}
 
-export const acknowledgementKey = (
+const uncommitted = new Map<string, { claim: Claim; hordeId: string }>()
+
+export const rememberAcknowledgement = (
   library: string,
-  claim: { id: number; jobId: string; requestedAt?: number }
-) =>
-  'ArtBotBatchAcknowledgement:' +
-  JSON.stringify([library, claim.id, claim.jobId, claim.requestedAt])
-
-export const rememberAcknowledgement = (key: string, hordeId: string) => {
-  uncommitted.set(key, hordeId)
+  claim: Claim,
+  hordeId: string
+) => {
+  const key =
+    prefix +
+    JSON.stringify([
+      library,
+      claim.id,
+      claim.jobId,
+      claim.requestedAt,
+      claim.batchSize,
+      claim.parentJobId
+    ])
+  uncommitted.set(key, { claim, hordeId })
   try {
     localStorage.setItem(key, hordeId)
   } catch {
     // If browser storage is unavailable the current tab can still recover.
   }
+  return key
 }
 
-export const readAcknowledgement = (key: string) => {
+// Discover receipts independently of the pending table. The submitting tab can
+// close after a backup blocks its write, even if another tab removed the claim.
+export const batchAcknowledgements = (library: string) => {
+  const keys = new Set(uncommitted.keys())
   try {
-    return uncommitted.get(key) ?? localStorage.getItem(key)
+    for (const key of Object.keys(localStorage))
+      if (key.startsWith(prefix)) keys.add(key)
   } catch {
-    return uncommitted.get(key)
+    /* Memory-only recovery. */
   }
+  const receipts = []
+  for (const key of keys) {
+    try {
+      const [name, id, jobId, requestedAt, batchSize, parentJobId] = JSON.parse(
+        key.slice(prefix.length)
+      )
+      if (
+        name !== library ||
+        !Number.isSafeInteger(id) ||
+        typeof jobId !== 'string'
+      )
+        continue
+      const memory = uncommitted.get(key)
+      const hordeId = memory?.hordeId ?? localStorage.getItem(key)
+      if (hordeId)
+        receipts.push({
+          key,
+          hordeId,
+          claim: memory?.claim ?? {
+            id,
+            jobId,
+            requestedAt,
+            batchSize: batchSize || 1,
+            parentJobId: parentJobId || jobId
+          }
+        })
+    } catch {
+      /* Ignore an unreadable or malformed receipt. */
+    }
+  }
+  return receipts
 }
 
 export const forgetAcknowledgement = (key: string) => {
