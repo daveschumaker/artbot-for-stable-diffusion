@@ -66,8 +66,9 @@ favorites and the cross-tab duplicate check all keep working on one image per
 `jobId`. The deployed build ignores the extra fields and shows these images
 normally.
 
-Each saved image also gets a Done row in the pending table, like a
-single-image request, so the pending page shows one card per image.
+Each saved batch image and its Done card commit in the same IndexedDB
+transaction. The card holds the thumbnail and display metadata. Previewing or
+copying the finished image loads the full gallery record by generation ID.
 
 ## Lifecycle
 
@@ -77,6 +78,7 @@ single-image request, so the pending page shows one card per image.
 2. `/status` returns every generation finished so far. It is fetched when the
    request is done or faulted, and at most every 15 seconds while images are
    still arriving (the Horde allows 10 status calls a minute per request).
+   The request row records the fetch time so reloads and tab handoffs keep the interval.
 3. Each generation not already in the library (checked in IndexedDB, so a
    second tab doesn't save it twice) is downloaded, stamped with the prompt
    and saved.

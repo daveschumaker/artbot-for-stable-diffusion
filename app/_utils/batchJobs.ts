@@ -302,7 +302,10 @@ const collectImages = async (
   const alreadyAttributed =
     (Number(job.batchKudosAssigned) || 0) + recoveredKudos
   // Checkpoint recovered IDs together with their cost, including on quota failure.
-  for (const id of stored.keys()) saved.add(id)
+  for (const image of stored.values()) {
+    setPendingJob(await saveBatchImageAndCard(image))
+    saved.add(image.jobId)
+  }
   const incoming = generations.filter(
     (gen) =>
       !failedIds.has(gen.id) &&
@@ -321,12 +324,7 @@ const collectImages = async (
   for (const [index, gen] of generations.entries()) {
     if (failedIds.has(gen.id) || known.has(gen.id)) continue
 
-    if (stored.has(gen.id)) {
-      // Saved by another tab. Show its card here too, once.
-      saved.add(gen.id)
-      setPendingJob(await saveBatchImageAndCard(stored.get(gen.id)))
-      continue
-    }
+    if (stored.has(gen.id)) continue
 
     if (isUnusable(gen)) {
       failed.push({ id: gen.id, reason: failureReason(gen) })

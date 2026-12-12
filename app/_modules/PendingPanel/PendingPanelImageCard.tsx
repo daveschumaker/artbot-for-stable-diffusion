@@ -143,12 +143,18 @@ const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
             />
           </div>
         )}
-        <div
+        <button
+          type="button"
+          aria-label={
+            imageJob.jobStatus === JobStatus.Done
+              ? 'Dismiss finished image'
+              : 'Remove pending job'
+          }
           className={styles.CloseButton}
           onClick={(e) => hideFromPending(imageJob, e)}
         >
           <IconX color="white" stroke={1} />
-        </div>
+        </button>
         {imageJob.jobStatus === JobStatus.Done && (
           <div
             className={styles.TrashButton}

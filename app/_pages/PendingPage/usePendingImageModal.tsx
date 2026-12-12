@@ -1,5 +1,6 @@
 import { useModal } from '@ebay/nice-modal-react'
 import ImageModal from 'app/_modules/ImageModal'
+import { getImageDetails } from 'app/_utils/db'
 import { useCallback, useEffect, useState } from 'react'
 import { setImageDetailsModalOpen } from 'app/_store/appStore'
 
@@ -7,11 +8,13 @@ const usePendingImageModal = () => {
   const imagePreviewModal = useModal(ImageModal)
   const [imageIdx, setImageIdx] = useState(0)
   const [imagesList, setImagesList] = useState<any[]>([])
-  const [imageDetails, setImageDetails] = useState(null)
+  const [selectedCard, setSelectedCard] = useState<any>(null)
+  const [imageDetails, setImageDetails] = useState<any>(null)
 
   const handleClose = () => {
     setImageIdx(0)
     setImagesList([])
+    setSelectedCard(null)
     setImageDetails(null)
     setImageDetailsModalOpen(false)
   }
@@ -27,7 +30,7 @@ const usePendingImageModal = () => {
     }
 
     setImageIdx(newIdx)
-    setImageDetails(imagesList[newIdx])
+    setSelectedCard(imagesList[newIdx])
   }, [imageIdx, imagesList])
 
   const handleLoadPrev = useCallback(() => {
@@ -41,7 +44,7 @@ const usePendingImageModal = () => {
     }
 
     setImageIdx(newIdx)
-    setImageDetails(imagesList[newIdx])
+    setSelectedCard(imagesList[newIdx])
   }, [imageIdx, imagesList])
 
   const showImageModal = ({
@@ -57,10 +60,24 @@ const usePendingImageModal = () => {
     images.forEach((item: any, i: number) => {
       if (item.jobId === jobId) {
         setImageIdx(i)
-        setImageDetails(item)
+        setSelectedCard(item)
       }
     })
   }
+
+  useEffect(() => {
+    if (!selectedCard?.hordeRequestId) {
+      setImageDetails(selectedCard)
+      return
+    }
+    let active = true
+    getImageDetails(selectedCard.jobId).then((image) => {
+      if (active) setImageDetails(image)
+    })
+    return () => {
+      active = false
+    }
+  }, [selectedCard])
 
   const loadModal = useCallback(() => {
     if (!imageDetails) return
