@@ -538,10 +538,18 @@ export const claimPendingJobForSubmission = async (id: number, jobId: string) =>
 
 // Waiting cancellation and POST acknowledgement must observe the same stored row
 // as the tab which claimed it, even when another tab still shows a temporary ID.
-export const prepareBatchCancellation = (id: number) =>
+export const prepareBatchCancellation = (
+  id: number,
+  queuedRequestId?: string
+) =>
   db.transaction('rw', db.pending, async () => {
     const row = await db.pending.get(id)
     if (!row) return
+    if (
+      queuedRequestId !== undefined &&
+      (row.jobId !== queuedRequestId || row.jobStatus !== JobStatus.Queued)
+    )
+      return
     if (
       row.jobStatus === JobStatus.Waiting ||
       row.jobStatus === JobStatus.Error
@@ -872,7 +880,7 @@ export const deleteAllPendingJobs = async () => {
   for (const job of removed) await refreshPendingJobFromDb(job.id, job.jobId)
   if (batches.length) {
     const { cancelPendingJob } = await import('./batchJobs')
-    for (const job of batches) await cancelPendingJob(job)
+    for (const job of batches) await cancelPendingJob(job, false, 'queued-only')
   }
 }
 

@@ -119,7 +119,8 @@ const PendingPage = () => {
       if (filter === 'processing') {
         return (
           job.jobStatus === JobStatus.Processing ||
-          job.jobStatus === JobStatus.Queued
+          job.jobStatus === JobStatus.Queued ||
+          job.jobStatus === JobStatus.Requested
         )
       }
 

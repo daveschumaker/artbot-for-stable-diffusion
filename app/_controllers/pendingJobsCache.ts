@@ -149,6 +149,16 @@ export const getAllPendingJobs = (status?: JobStatus): Array<any> => {
   )
 }
 
+export const getActivePendingJobs = () =>
+  Object.values(pendingJobs)
+    .filter(
+      (job) =>
+        job.jobStatus === JobStatus.Waiting ||
+        job.jobStatus === JobStatus.Queued ||
+        job.jobStatus === JobStatus.Processing
+    )
+    .map((job) => cloneDeep(job))
+
 export const setPendingJob = (pendingJob: IPendingJob) => {
   if (!pendingJob || !pendingJob.jobId) {
     return

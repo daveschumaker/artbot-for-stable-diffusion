@@ -1231,6 +1231,55 @@ describe('batched image requests', () => {
       })
     })
 
+    it('skips a batch that started processing after Clear Pending selected it', async () => {
+      await submitBatch(2)
+      const selected = app.cache.getPendingJob('horde-1')
+      await app.dexie.pending.update(selected.id, {
+        jobStatus: JobStatus.Processing
+      })
+      await app.batchJobs.cancelPendingJob(selected, false, 'queued-only')
+      expect(horde.deletes).toEqual([])
+      expect(app.cache.getPendingJob('horde-1').jobStatus).toBe(
+        JobStatus.Processing
+      )
+      await app.batchJobs.cancelPendingJob(selected)
+      expect(horde.deletes).toEqual(['horde-1'])
+    })
+
+    it('releases a stalled body read and saves the following generation', async () => {
+      await submitBatch(3)
+      horde.finish('horde-1', 2)
+      const api = require('app/_api/getFinishedImage')
+      const realDownload = jest.requireActual(
+        'app/_api/getFinishedImage'
+      ).fetchImageFromUrl
+      api.fetchImageFromUrl.mockImplementationOnce(
+        (url: string, timeout: number) => {
+          expect(timeout).toBeGreaterThan(0)
+          return realDownload(url, 10)
+        }
+      )
+      const original = horde.fetch.getMockImplementation()!
+      horde.fetch.mockImplementation(async (url, options) => {
+        if (url.includes('r2.example.com'))
+          return {
+            blob: () =>
+              new Promise((_resolve, reject) =>
+                options.signal.addEventListener('abort', () =>
+                  reject(new Error('aborted'))
+                )
+              )
+          }
+        return original(url, options)
+      })
+      await poll()
+      expect((await savedImages()).map((row: any) => row.jobId)).toEqual([
+        'horde-1-img-1'
+      ])
+      await app.batchJobs.cancelPendingJob(app.cache.getPendingJob('horde-1'))
+      expect(horde.deletes).toEqual(['horde-1'])
+    })
+
     it('keeps a queued batch when bulk cancellation fails and collects it on retry', async () => {
       await submitBatch(3)
       const job = app.cache.getPendingJob('horde-1')

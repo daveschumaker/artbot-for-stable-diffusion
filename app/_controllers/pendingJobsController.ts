@@ -13,6 +13,7 @@ import {
   POLL_COMPLETED_JOBS_INTERVAL
 } from '_constants'
 import {
+  getActivePendingJobs,
   getAllPendingJobs,
   pendingJobsRevision,
   refreshPendingJobFromDb
@@ -63,7 +64,7 @@ export const fetchPendingImageJobs = async () => {
   }
   if (snapshotRevision !== pendingJobsRevision()) {
     snapshotRevision = pendingJobsRevision()
-    pendingJobs = getAllPendingJobs()
+    pendingJobs = getActivePendingJobs()
   }
 }
 

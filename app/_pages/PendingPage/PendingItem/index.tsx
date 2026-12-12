@@ -432,6 +432,8 @@ function arePropsEqual(oldProps: any = {}, newProps: any = {}) {
     oldJobDetails.batchSavedIds?.length ===
       newJobDetails.batchSavedIds?.length &&
     oldJobDetails.ratingSubmitted === newJobDetails.ratingSubmitted &&
+    oldJobDetails.queue_position === newJobDetails.queue_position &&
+    oldJobDetails.is_possible === newJobDetails.is_possible &&
     oldJobDetails.wait_time === newJobDetails.wait_time &&
     oldJobDetails.initWaitTime === newJobDetails.initWaitTime
   )
