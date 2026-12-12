@@ -1,4 +1,4 @@
-import { MAX_IMAGES_PER_JOB } from '_constants'
+import { imageQuantity, modelPlan } from './submissionPlan'
 import CreateImageRequest from 'app/_data-models/CreateImageRequest'
 import { uuidv4 } from './appUtils'
 import { getModelVersion } from './modelUtils'
@@ -8,7 +8,7 @@ import { setPendingJob } from 'app/_controllers/pendingJobsCache'
 import AppSettings from 'app/_data-models/AppSettings'
 import { addPendingJobToDexie } from './db'
 import { db } from 'app/_db/dexie'
-import { needsPerImageRequests, splitIntoRequests } from './batchRequests'
+import { splitIntoRequests } from './batchRequests'
 
 const BATCH_FIELDS = [
   'batchSize',
@@ -30,9 +30,6 @@ const BATCH_FIELDS = [
 ]
 
 const batchingEnabled = () => AppSettings.get('batchImageRequests') === true
-
-const modelTriggerCount = (model: string) =>
-  modelStore?.state?.modelDetails?.[model]?.trigger?.length ?? 0
 
 const addPendingJobToDexieDb = async (imageParams: CreateImageRequest) => {
   // Create a temporary uuid for easier lookups.
@@ -126,7 +123,7 @@ const addTriggerToPrompt = ({
 
 const planPendingJobs = async (imageParams: CreateImageRequest) => {
   const { prompt } = imageParams
-  let { numImages = 1 } = imageParams
+  const numImages = imageQuantity(imageParams.numImages)
 
   if (!prompt || !prompt?.trim()) {
     return []
@@ -144,25 +141,21 @@ const planPendingJobs = async (imageParams: CreateImageRequest) => {
   imageParams.multiGuidance = []
   imageParams.multiSteps = []
 
-  if (isNaN(numImages) || numImages < 1) {
-    numImages = 1
-  } else if (numImages > MAX_IMAGES_PER_JOB) {
-    numImages = MAX_IMAGES_PER_JOB
-  }
-
   const rows: CreateImageRequest[] = []
   const multiModel = imageParams.models.length > 1
-  const addTrigger = multiModel && AppSettings.get('modelAutokeywords')
   const models = imageParams.models.length ? imageParams.models : ['']
   for (const model of models) {
     const base = await cloneImageParams(imageParams)
     delete (base as { id?: number }).id
     if (multiModel) base.models = [model]
-    if (multiModel && model === 'stable_diffusion_2.0')
-      base.sampler = 'dpmsolver'
-    const batch =
-      batchingEnabled() &&
-      !needsPerImageRequests(base, addTrigger ? modelTriggerCount(model) : 0)
+    const { addTrigger, sampler, reason } = modelPlan(
+      model,
+      multiModel,
+      base.sampler,
+      base.orientation
+    )
+    if (sampler) base.sampler = sampler
+    const batch = batchingEnabled() && !reason
     const sizes = batch
       ? splitIntoRequests(numImages)
       : Array.from({ length: numImages }, () => 1)

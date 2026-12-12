@@ -5,9 +5,8 @@ import { initBlob } from './blobUtils'
 import { showErrorToast } from './notificationUtils'
 import { SourceProcessing } from './promptUtils'
 import { isValidHttpUrl } from './validationUtils'
-import { hasPromptMatrix, promptMatrix } from './promptUtils'
+import { summarizeSubmission } from './submissionPlan'
 import AppSettings from 'app/_data-models/AppSettings'
-import { DEFAULT_SAMPLER_ARRAY } from '_constants'
 import { isiOS, isSafariBrowser, downloadBlob } from './appUtils'
 import { iterateCompletedJobs } from './db'
 import { basePath } from 'BASE_PATH'
@@ -745,27 +744,6 @@ export const downloadFile = async (image: any) => {
   return true
 }
 
-interface ICountImages {
-  numImages: number
-  source_image?: string
-  multiSamplers?: string[]
-  multiSteps?: string
-  multiClip?: string
-  multiDenoise?: string
-  multiGuidance?: string
-  useAllModels?: boolean
-  useFavoriteModels?: boolean
-  useAllSamplers?: boolean
-  useMultiClip?: boolean
-  useMultiDenoise?: boolean
-  useMultiSamplers?: boolean
-  useMultiSteps?: boolean
-  useMultiGuidance?: boolean
-  prompt?: string
-  negative?: string
-  models?: Array<string>
-}
-
 export const calculateAspectRatioFit = (
   srcWidth: number,
   srcHeight: number,
@@ -776,131 +754,9 @@ export const calculateAspectRatioFit = (
   return { width: srcWidth * ratio, height: srcHeight * ratio }
 }
 
-export const countImagesToGenerate = (imageParams: ICountImages) => {
-  const {
-    numImages = 0,
-    multiSteps = '',
-    multiClip = '',
-    multiDenoise = '',
-    multiGuidance = '',
-    multiSamplers = [],
-    useFavoriteModels = false,
-    useAllSamplers = false,
-    useMultiClip = false,
-    useMultiDenoise = false,
-    useMultiGuidance = false,
-    useMultiSamplers = false,
-    useMultiSteps = false,
-    models = [],
-    prompt = '',
-    negative = ''
-  } = imageParams
-  let imageCount = numImages
-
-  if (useMultiClip) {
-    let splitClip = multiClip.split(',') || []
-    let splitCount = 0
-
-    splitClip.forEach((split) => {
-      if (!isNaN(Number(split)) && split) {
-        splitCount++
-      }
-    })
-
-    if (splitCount > 0) {
-      imageCount = imageCount * splitCount
-    }
-  }
-
-  if (useMultiDenoise && imageParams.source_image) {
-    let splitDenoise = multiDenoise.split(',') || []
-    let splitCount = 0
-
-    splitDenoise.forEach((split) => {
-      if (!isNaN(Number(split)) && split) {
-        splitCount++
-      }
-    })
-
-    if (splitCount > 0) {
-      imageCount = imageCount * splitCount
-    }
-  }
-
-  if (useMultiSamplers) {
-    let splitCount = multiSamplers.length
-
-    if (splitCount > 0) {
-      imageCount = imageCount * splitCount
-    }
-  }
-
-  if (useMultiSteps) {
-    let splitSteps = multiSteps.split(',') || []
-    let splitCount = 0
-
-    splitSteps.forEach((split) => {
-      if (!isNaN(Number(split)) && split) {
-        splitCount++
-      }
-    })
-
-    if (splitCount > 0) {
-      imageCount = imageCount * splitCount
-    }
-  }
-
-  if (useMultiGuidance) {
-    let splitGuidance = multiGuidance.split(',') || []
-    let splitCount = 0
-
-    splitGuidance.forEach((split) => {
-      if (!isNaN(Number(split)) && split) {
-        splitCount++
-      }
-    })
-
-    if (splitCount > 0) {
-      imageCount = imageCount * splitCount
-    }
-  }
-
-  if (hasPromptMatrix(prompt) || hasPromptMatrix(negative)) {
-    const matrixPrompts = [...promptMatrix(prompt)]
-    const matrixNegative = [...promptMatrix(negative)]
-
-    const promptLength = matrixPrompts.length > 0 ? matrixPrompts.length : 1
-    const negLength = matrixNegative.length > 0 ? matrixNegative.length : 1
-
-    imageCount = imageCount * (promptLength * negLength)
-  }
-
-  if (models.length > 1) {
-    imageCount = imageCount * models.length
-  }
-
-  if (useFavoriteModels) {
-    const favModels = AppSettings.get('favoriteModels') || {}
-    const favModelCount =
-      Object.keys(favModels).length > 0 ? Object.keys(favModels).length : 1
-    imageCount = imageCount * favModelCount
-  }
-
-  if (useAllSamplers) {
-    let samplerCount = DEFAULT_SAMPLER_ARRAY.length
-
-    if (
-      models[0] === 'stable_diffusion_2.0' ||
-      models[0] === 'stable_diffusion_2.1'
-    ) {
-      samplerCount = 1
-    }
-
-    imageCount = imageCount * samplerCount
-  }
-
-  return imageCount
-}
+export const countImagesToGenerate = (
+  input: Parameters<typeof summarizeSubmission>[0]
+) => summarizeSubmission(input).images
 
 const dataUrlToFile = (dataUrl: string, filename: string): File | undefined => {
   dataUrl = `data:image/webp;base64,` + dataUrl
