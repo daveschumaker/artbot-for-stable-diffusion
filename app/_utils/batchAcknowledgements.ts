@@ -9,7 +9,10 @@ interface Claim {
   parentJobId?: string
 }
 
-const uncommitted = new Map<string, { claim: Claim; hordeId: string }>()
+const uncommitted = new Map<
+  string,
+  { claim: Claim; hordeId: string; persisted: boolean }
+>()
 
 export const rememberAcknowledgement = (
   library: string,
@@ -26,9 +29,11 @@ export const rememberAcknowledgement = (
       claim.batchSize,
       claim.parentJobId
     ])
-  uncommitted.set(key, { claim, hordeId })
+  const receipt = { claim, hordeId, persisted: false }
+  uncommitted.set(key, receipt)
   try {
     localStorage.setItem(key, hordeId)
+    receipt.persisted = true
   } catch {
     // If browser storage is unavailable the current tab can still recover.
   }
@@ -58,7 +63,16 @@ export const batchAcknowledgements = (library: string) => {
       )
         continue
       const memory = uncommitted.get(key)
-      const hordeId = memory?.hordeId ?? localStorage.getItem(key)
+      let hordeId = memory?.hordeId
+      if (!memory || memory.persisted) {
+        try {
+          hordeId = localStorage.getItem(key) ?? undefined
+          // Another tab may already have committed and consumed this receipt.
+          if (!hordeId) uncommitted.delete(key)
+        } catch {
+          // Use the in-memory receipt when storage cannot be read.
+        }
+      }
       if (hordeId)
         receipts.push({
           key,
