@@ -1,3 +1,4 @@
+import { submissionModels } from 'app/_utils/submissionPlan'
 import AppSettings from 'app/_data-models/AppSettings'
 import CreateImageRequest from 'app/_data-models/CreateImageRequest'
 import DefaultPromptInput from 'app/_data-models/DefaultPromptInput'
@@ -95,15 +96,7 @@ export const handleCreateClick = async ({
     inputToSubmit.clipskip = 2
   }
 
-  if (input.useFavoriteModels) {
-    const favModels = AppSettings.get('favoriteModels') || {}
-
-    const modelsArray =
-      Object.keys(favModels).length > 0
-        ? (inputToSubmit.models = [...Object.keys(favModels)])
-        : ['stable_diffusion']
-    inputToSubmit.models = [...modelsArray]
-  }
+  inputToSubmit.models = submissionModels(input)
 
   savePromptHistory(input.prompt)
 

@@ -10,7 +10,7 @@ import { getBase64FromDraw, setI2iUploaded } from 'app/_store/canvasStore'
 import { getDefaultPrompt } from 'app/_utils/db'
 import { useStore } from 'statery'
 import { appInfoStore } from 'app/_store/appStore'
-import { countImagesToGenerate } from 'app/_utils/imageUtils'
+import { summarizeSubmission } from 'app/_utils/submissionPlan'
 import PromptInputSettings from 'app/_data-models/PromptInputSettings'
 import { userInfoStore } from 'app/_store/userStore'
 import DefaultPromptInput from 'app/_data-models/DefaultPromptInput'
@@ -428,7 +428,8 @@ const CreatePage = ({ className }: any) => {
     }
   }, [width, restoreStatus])
 
-  const totalImagesRequested = countImagesToGenerate(input)
+  const { images: totalImagesRequested, description } =
+    summarizeSubmission(input)
 
   const totalKudosCost = kudosCostV2({
     width: input.width,
@@ -513,6 +514,7 @@ const CreatePage = ({ className }: any) => {
               loggedIn={loggedIn}
               totalKudosCost={totalKudosCost}
               kudosPerImage={kudosPerImage}
+              batchDescription={description}
               showStylesDropdown
             />
 

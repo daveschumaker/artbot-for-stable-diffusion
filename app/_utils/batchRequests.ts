@@ -66,14 +66,11 @@ interface RandomnessInput {
  * random for the model (only on the multi-model path, with model
  * autokeywords on).
  */
-export const needsPerImageRequests = (
-  params: RandomnessInput,
-  triggerCount = 0
-) => {
+export const perImageReason = (params: RandomnessInput, triggerCount = 0) => {
   const models = params.models ?? []
-  if (models.length === 0 || models.some((model) => !model)) return true
-  if (models.includes('random')) return true
-  if (params.orientation === 'random') return true
-  if (params.sampler === 'random') return true
-  return triggerCount > 1
+  if (models.length === 0 || models.some((model) => !model)) return 'any model'
+  if (models.includes('random')) return 'random models'
+  if (params.orientation === 'random') return 'random orientations'
+  if (params.sampler === 'random') return 'random samplers'
+  if (triggerCount > 1) return 'random trigger words'
 }

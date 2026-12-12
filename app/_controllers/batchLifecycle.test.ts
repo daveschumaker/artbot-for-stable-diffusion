@@ -274,6 +274,40 @@ describe('batched image requests', () => {
   })
 
   describe('planning requests', () => {
+    it.each([false, true])(
+      'matches the sampler estimate with steps enabled=%s',
+      async (useMultiSteps) => {
+        const options = {
+          models: ['Deliberate'],
+          numImages: 4,
+          useMultiSamplers: true,
+          multiSamplers: ['k_euler', 'k_heun'],
+          useMultiSteps,
+          multiSteps: '10,20'
+        }
+        const { summarizeSubmission } = require('app/_utils/submissionPlan')
+        const expected = useMultiSteps ? [4, 4, 4, 4] : [4, 4]
+        expect(summarizeSubmission(options).images).toBe(expected.length * 4)
+        await app.createImageJob(request(options))
+        await app.controller.fetchPendingImageJobs()
+        await submitAll()
+        expect(horde.submissions.map((body) => body.params.n)).toEqual(expected)
+      }
+    )
+
+    it('previews chunk sizes and explains random selections', () => {
+      const { summarizeSubmission } = require('app/_utils/submissionPlan')
+      const input = { numImages: 45, models: ['Deliberate'] }
+      expect(summarizeSubmission(input).description).toBe(
+        '45 images · 3 Horde requests (20 + 20 + 5)'
+      )
+      expect(
+        summarizeSubmission({ ...input, sampler: 'random' }).description
+      ).toContain(
+        '45 Horde requests. One request per image for random samplers'
+      )
+    })
+
     it('queues one request for several images of the same prompt', async () => {
       await queue({ numImages: 3 })
 

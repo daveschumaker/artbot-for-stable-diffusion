@@ -34,12 +34,14 @@ interface Props {
   loggedIn: boolean | null
   totalKudosCost: number
   kudosPerImage: string
+  batchDescription?: string
   showStylesDropdown?: boolean
 }
 
 const ActionPanel = forwardRef<HTMLDivElement, Props>(
   (
     {
+      batchDescription,
       disableSubmit = false,
       errors,
       resetInput,
@@ -224,8 +226,15 @@ const ActionPanel = forwardRef<HTMLDivElement, Props>(
                     justifyContent: 'flex-end'
                   }}
                 >
-                  Images to request:{' '}
-                  <strong>{' ' + totalImagesRequested}</strong>
+                  {batchDescription ? (
+                    <span className="max-w-xs text-right">
+                      {batchDescription}
+                    </span>
+                  ) : (
+                    <>
+                      Images to request: <strong>{totalImagesRequested}</strong>
+                    </>
+                  )}
                 </div>
                 {loggedIn && (
                   <>
