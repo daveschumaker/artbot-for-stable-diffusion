@@ -27,11 +27,15 @@ const apiCooldown = (timeoutMs: number = 15000) => {
 }
 
 /** Downloads a generation's R2 image. Resolves to raw base64, or false. */
-export const fetchImageFromUrl = async (imgUrl: string) => {
+export const fetchImageFromUrl = async (imgUrl: string, timeoutMs?: number) => {
+  const controller = timeoutMs ? new AbortController() : undefined
+  const timer = controller && setTimeout(() => controller.abort(), timeoutMs)
   try {
     if (!isValidHttpUrl(imgUrl)) return false
 
-    const imageData = await fetch(imgUrl)
+    const imageData = controller
+      ? await fetch(imgUrl, { signal: controller.signal })
+      : await fetch(imgUrl)
     const blob = await imageData.blob()
     const base64 = (await blobToBase64(blob)) as string
 
@@ -48,6 +52,8 @@ export const fetchImageFromUrl = async (imgUrl: string) => {
     return base64.split(',')[1]
   } catch (e) {
     return false
+  } finally {
+    clearTimeout(timer)
   }
 }
 

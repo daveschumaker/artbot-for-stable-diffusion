@@ -365,7 +365,9 @@ const collectImages = async (
       continue
     }
 
-    const base64String = gen.img ? await fetchImageFromUrl(gen.img) : false
+    const base64String = gen.img
+      ? await fetchImageFromUrl(gen.img, 30000)
+      : false
     if (!base64String) {
       if (final) {
         retryingDownload = true
@@ -624,7 +626,11 @@ export const retryBatchJob = async (job: any) => {
  * Cancels a pending row, on the Horde too if it's running there. For a
  * batched request, images that finished before cancelling are still saved.
  */
-export const cancelPendingJob = async (job: any, allowDiscard = false) => {
+export const cancelPendingJob = async (
+  job: any,
+  allowDiscard = false,
+  scope: 'explicit' | 'queued-only' = 'explicit'
+) => {
   if (!job?.jobId) return
 
   const serverHasJob =
@@ -641,7 +647,10 @@ export const cancelPendingJob = async (job: any, allowDiscard = false) => {
     const receipt =
       latest(job).batchCancelStatus ??
       readCancellationReceipt(receiptKey(db.name, job))
-    const current = await prepareBatchCancellation(job.id)
+    const current = await prepareBatchCancellation(
+      job.id,
+      scope === 'queued-only' ? job.jobId : undefined
+    )
     await refreshPendingJobFromDb(job.id, job.jobId)
     if (!current || current.jobStatus === JobStatus.Requested) return
     if (receipt && !current.batchCancelStatus)
