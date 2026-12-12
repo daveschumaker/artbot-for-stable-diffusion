@@ -451,6 +451,11 @@ test('a second tab can cancel a slow submission after the stale-claim timeout', 
   try {
     await requestImages(page, 'slow submission across tabs', 3)
     await expect.poll(() => started).toBe(true)
+    await page.getByRole('button', { name: 'Filter image queue' }).click()
+    await page.getByRole('checkbox', { name: 'Processing (1)' }).click()
+    await expect(
+      page.getByText('Job requested...', { exact: false }).first()
+    ).toBeVisible()
     const second = await context.newPage()
     await horde.install(second)
     await second.clock.setFixedTime(new Date(Date.now() + 125000))
