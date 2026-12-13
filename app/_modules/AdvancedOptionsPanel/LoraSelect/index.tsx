@@ -19,12 +19,10 @@ import FlexRow from 'app/_components/FlexRow'
 import Slider from 'app/_components/Slider'
 import { useModal } from '@ebay/nice-modal-react'
 import AwesomeModalWrapper from 'app/_modules/AwesomeModal'
-import { handleConvertLora } from './loraUtils'
 import { useInput } from 'app/_modules/InputProvider/context'
 import clsx from 'clsx'
 import { SavedLora } from '_types/artbot'
 import { MAX_LORA_CACHE } from '_constants'
-import { Embedding, ModelVersion } from '_types/civitai'
 
 const LoraSearchModal = dynamic(() => import('./modals/LoraSearchModal'), {
   loading: () => <div role="status">Loading…</div>
@@ -97,17 +95,7 @@ const LoraSelect = () => {
     libraryStorage.setItem('recentLoras', JSON.stringify(newArray))
   }
 
-  // The search modal passes a CivitAI Embedding plus the chosen version;
-  // the favorites / recents modals pass an already saved LoRA and no version.
-  const handleAddLora = (
-    details: SavedLora | Embedding,
-    version?: ModelVersion
-  ) => {
-    let loraDetails = details as SavedLora
-    if (version) {
-      loraDetails = handleConvertLora(details as Embedding, version)
-    }
-
+  const handleAddLora = (loraDetails: SavedLora) => {
     const lorasToUpdate = [...input.loras]
 
     const exists = lorasToUpdate.filter(

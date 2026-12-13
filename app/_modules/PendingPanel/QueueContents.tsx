@@ -16,14 +16,18 @@ import {
 import styles from './pendingPanel.module.css'
 import FlexRow from 'app/_components/FlexRow'
 import usePendingJobs, { filterPendingBuckets } from './usePendingJobs'
-import { useMemo, useState } from 'react'
+import { lazy, Suspense, useMemo, useState } from 'react'
 import FilterOptions from 'app/_pages/PendingPage/FilterOptions'
 import PendingSettings from 'app/_pages/PendingPage/PendingSettings'
 import ClearJobs from 'app/_pages/PendingPage/ClearJobs'
 import { Button } from 'app/_components/Button'
-import { Virtuoso } from 'react-virtuoso'
 import PendingPanelImageCard from './PendingPanelImageCard'
 import PendingTips from './Tips'
+
+// An empty queue still has filters and tips, but needs no virtual scroller.
+const Virtuoso = lazy(async () => ({
+  default: (await import('react-virtuoso')).Virtuoso
+}))
 
 export default function QueueContents() {
   const [done, processing, queued, waiting, error] = usePendingJobs()
@@ -44,6 +48,12 @@ export default function QueueContents() {
   const buckets = [sortedDone, processing, queued, waiting, error]
   const filteredJobs = filterPendingBuckets(filter, buckets)
   const empty = pendingJobsRevision() > 0 && filteredJobs.length === 0
+  const initialCount = Math.min(INITIAL_SIDEBAR_CARDS, filteredJobs.length)
+  const renderCard = (index: number) => {
+    const card = filteredJobs[index]
+    if (card.deferred) return <DeferredCard key={card.id} id={card.id} />
+    return <PendingPanelImageCard key={card.jobId} imageJob={card} />
+  }
   return (
     <>
       <FlexRow
@@ -103,7 +113,7 @@ export default function QueueContents() {
           </Button>
         </FlexRow>
       </FlexRow>
-      <div className={styles.PendingImagesContainer} style={{}}>
+      <div className={styles.PendingImagesContainer}>
         {empty && <PendingTips />}
         {empty && (
           <div className={styles.NoRequests}>
@@ -112,44 +122,24 @@ export default function QueueContents() {
           </div>
         )}
         {filteredJobs.length > 0 && (
-          <Virtuoso
-            className={styles['virtual-list']}
-            totalCount={filteredJobs.length}
-            initialItemCount={Math.min(
-              INITIAL_SIDEBAR_CARDS,
-              filteredJobs.length
-            )}
-            style={{
-              overflowY: 'auto',
-              position: 'absolute',
-              marginTop: '0',
-              top: '0',
-              bottom: '0',
-              left: '0',
-              right: '0'
-            }}
-            components={{
-              Footer: () => {
-                return (
-                  <div
-                    style={{
-                      height: '8px',
-                      marginBottom: '8px'
-                    }}
-                  >
-                    {' '}
-                  </div>
-                )
-              }
-            }}
-            overscan={5}
-            itemContent={(index) => {
-              const card = filteredJobs[index]
-              if (card.deferred)
-                return <DeferredCard key={card.id} id={card.id} />
-              return <PendingPanelImageCard key={card.jobId} imageJob={card} />
-            }}
-          />
+          <Suspense
+            fallback={
+              // Show the same leading cards warmed by the queue index.
+              <div className="absolute inset-0 overflow-hidden">
+                {Array.from({ length: initialCount }, (_, i) => renderCard(i))}
+              </div>
+            }
+          >
+            <Virtuoso
+              className={styles['virtual-list']}
+              totalCount={filteredJobs.length}
+              initialItemCount={initialCount}
+              style={{ overflowY: 'auto', position: 'absolute', inset: 0 }}
+              components={{ Footer: () => <div style={{ height: 16 }} /> }}
+              overscan={5}
+              itemContent={renderCard}
+            />
+          </Suspense>
         )}
       </div>
     </>

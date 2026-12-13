@@ -380,6 +380,13 @@ test('requests several images as one batch and saves each image', async ({
     page.getByRole('heading', { name: 'Image queue: All images (5)' })
   ).toBeVisible()
   expect(await db(page, 'return await db.pending.count()')).toBe(5)
+  // A missing thumbnail can be hidden by the full-size image fallback.
+  expect(
+    await db(
+      page,
+      'return (await db.pending.toArray()).every(row => row.thumbnail?.length > 0)'
+    )
+  ).toBe(true)
   const thumbnail = page.getByAltText('five foxes in the snow').first()
   const originals = await db(
     page,

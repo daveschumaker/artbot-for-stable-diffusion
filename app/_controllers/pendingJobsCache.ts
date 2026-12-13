@@ -1,6 +1,6 @@
 import { restoredJobsPaused } from 'app/_backup/platform'
 import { db } from 'app/_db/dexie'
-import type { Transaction } from 'dexie'
+import Dexie, { type Transaction } from 'dexie'
 /**
  * pendingJobsCache
  *
@@ -8,7 +8,6 @@ import type { Transaction } from 'dexie'
  * primary keys only. The two virtual lists request cards as they enter view.
  */
 
-import cloneDeep from 'clone-deep'
 import { JobStatus } from '_types'
 import {
   allPendingJobs,
@@ -357,7 +356,7 @@ export const refreshPendingJobFromDb = async (
   }
   deferred.delete(id)
   if (row?.jobId) {
-    pendingJobs[row.jobId] = cloneDeep(row)
+    pendingJobs[row.jobId] = Dexie.deepClone(row)
   }
 }
 
@@ -386,13 +385,13 @@ export const deletePendingJob = async (jobId: string) => {
 }
 
 export const getPendingJob = (jobId: string) => {
-  return cloneDeep(pendingJobs[jobId])
+  return Dexie.deepClone(pendingJobs[jobId])
 }
 
 export const getAllPendingJobs = (status?: JobStatus): Array<any> => {
   const jobs = Object.values(pendingJobs)
   return (status ? jobs.filter((job) => job.jobStatus === status) : jobs).map(
-    (job) => cloneDeep(job)
+    (job) => Dexie.deepClone(job)
   )
 }
 
@@ -404,12 +403,12 @@ export const createPanelSnapshotReader = () => {
     const other: IPendingJob[] = []
     for (const job of Object.values(pendingJobs)) {
       if (job.jobStatus !== JobStatus.Done) {
-        other.push(cloneDeep(job))
+        other.push(Dexie.deepClone(job))
         continue
       }
       let copy = copies.get(job)
       if (!copy) {
-        copy = cloneDeep(job)
+        copy = Dexie.deepClone(job)
         copies.set(job, copy)
       }
       done.push(copy)
@@ -432,7 +431,7 @@ export const getActivePendingJobs = () =>
         job.jobStatus === JobStatus.Queued ||
         job.jobStatus === JobStatus.Processing
     )
-    .map((job) => cloneDeep(job))
+    .map((job) => Dexie.deepClone(job))
 
 export const setPendingJob = (pendingJob: IPendingJob) => {
   if (!pendingJob || !pendingJob.jobId) {
@@ -443,7 +442,7 @@ export const setPendingJob = (pendingJob: IPendingJob) => {
   logDebug('setPendingJob', pendingJob)
   const { jobId } = pendingJob
   markChanged()
-  pendingJobs[jobId] = cloneDeep(pendingJob)
+  pendingJobs[jobId] = Dexie.deepClone(pendingJob)
 }
 
 // Requests contain records, arrays and primitives. Treat other structured-clone
@@ -487,7 +486,7 @@ export const updatePendingJobV2 = (pendingJob: IPendingJob) => {
 
   if (pendingJobs[jobId]) {
     markChanged()
-    pendingJobs[jobId] = cloneDeep(pendingJob)
+    pendingJobs[jobId] = Dexie.deepClone(pendingJob)
 
     return updatePendingJobInDexie(pendingJob.id, Object.assign({}, pendingJob))
   }
@@ -500,14 +499,14 @@ export const updatePendingJobProperties = (
   if (pendingJobs[jobId]) {
     const updated = { ...pendingJobs[jobId], ...updateObject }
     markChanged()
-    pendingJobs[jobId] = cloneDeep(updated)
+    pendingJobs[jobId] = Dexie.deepClone(updated)
   }
 }
 
 export const updatePendingJobId = (oldId: string = '', newId: string) => {
   if (oldId && newId && pendingJobs[oldId]) {
     markChanged()
-    pendingJobs[newId] = cloneDeep(pendingJobs[oldId])
+    pendingJobs[newId] = Dexie.deepClone(pendingJobs[oldId])
     pendingJobs[newId].jobId = newId
     delete pendingJobs[oldId]
   }

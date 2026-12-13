@@ -77,6 +77,39 @@ const closeModal = async (page: Page) => {
   ).toBeHidden()
 }
 
+test('adding a search result saves the selected LoRA with a sanitized description', async ({
+  page
+}) => {
+  await mockBackend(page)
+  const lora = {
+    ...item(7, 'Watercolor'),
+    description: '<p onclick="bad()">Soft <b>edges</b></p>'
+  }
+  await mockCivitai(page, {
+    requests: [],
+    respond: async () => ({ body: { items: [lora], metadata: {} } })
+  })
+  await page.goto('/artbot/create')
+  await openLoraSearch(page)
+  await page.getByRole('button', { name: 'Use LORA' }).click()
+  await expect(page.getByTitle('View LORA on CivitAI')).toBeVisible()
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const settings = (window as any)._artbotDb.settings
+        const row = await settings.where('name').equals('promptInput').first()
+        return row?.setting.loras
+      })
+    )
+    .toMatchObject([
+      {
+        label: 'Watercolor',
+        versionId: 70,
+        description: '<p>Soft <b>edges</b></p>'
+      }
+    ])
+})
+
 test('LoRA results load more with the cursor', async ({ page }) => {
   const errors = trackPageErrors(page)
   await mockBackend(page)

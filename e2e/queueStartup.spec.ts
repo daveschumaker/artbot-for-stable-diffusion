@@ -41,9 +41,33 @@ test('large histories load visible cards only, including after a resize and sort
         .map((row: any) => row.jobId)
     )
   expect(await loaded()).toEqual([])
-  await page.setViewportSize({ width: 1400, height: 900 })
+  // Hold the virtual scroller on desktop. The first cards should already
+  // be visible, without fetching the entire history to fill the gap.
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let blocked = false
+  await page.route('**/_next/static/chunks/*.js*', async (route) => {
+    const response = await route.fetch()
+    if ((await response.text()).includes('data-virtuoso-scroller')) {
+      blocked = true
+      await held
+    }
+    await route.fulfill({ response })
+  })
   const firstImage = page.getByAltText('Completed image').first()
-  await firstImage.waitFor()
+  try {
+    await page.setViewportSize({ width: 1400, height: 900 })
+    await expect.poll(() => blocked, { timeout: 30000 }).toBe(true)
+    await expect(firstImage).toBeVisible()
+    await expect(page.locator('[data-virtuoso-scroller]')).toHaveCount(0)
+    expect((await loaded()).length).toBeLessThanOrEqual(4)
+  } finally {
+    release()
+  }
+  await page.locator('[data-virtuoso-scroller]').first().waitFor()
+  await page.unroute('**/_next/static/chunks/*.js*')
   await expect
     .poll(() =>
       firstImage.evaluate((image: HTMLImageElement) => image.naturalWidth)
