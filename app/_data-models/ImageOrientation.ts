@@ -104,8 +104,8 @@ class ImageOrientation {
   }: {
     baseline?: string
     orientation: string
-    height: number
-    width: number
+    height?: number
+    width?: number
   }) => {
     if (orientation === 'custom') {
       return {

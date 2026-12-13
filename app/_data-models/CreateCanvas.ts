@@ -27,7 +27,7 @@ import {
 } from 'app/_store/canvasStore'
 import { debounce } from 'app/_utils/debounce'
 import { getCanvasHeight, getMaxValidCanvasWidth } from 'app/_utils/fabricUtils'
-import { nearestWholeMultiple } from 'app/_utils/imageUtils'
+import { nearestWholeMultiple } from 'app/_utils/numberUtils'
 import { SourceProcessing } from 'app/_utils/promptUtils'
 import CanvasSettings from './CanvasSettings'
 

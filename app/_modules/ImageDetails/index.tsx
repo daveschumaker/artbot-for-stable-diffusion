@@ -18,7 +18,7 @@ import {
   IconPlaylistX
 } from '@tabler/icons-react'
 import ImageSquare from '../ImageSquare'
-import { inferMimeTypeFromBase64 } from 'app/_utils/imageUtils'
+import { inferMimeTypeFromBase64 } from 'app/_utils/imageData'
 
 interface Props {
   imageDetails: CreateImageRequest

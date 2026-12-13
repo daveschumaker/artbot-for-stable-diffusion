@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { cropToNearest64, getImageFromUrl } from 'app/_utils/imageUtils'
+import { cropToNearest64, getImageFromUrl } from 'app/_utils/imageUpload'
 import { Button } from 'app/_components/Button'
 import FlexRow from 'app/_components/FlexRow'
 import Input from 'app/_components/Input'

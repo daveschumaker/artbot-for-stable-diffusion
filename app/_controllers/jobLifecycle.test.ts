@@ -96,9 +96,7 @@ const createFakeHorde = () => {
   return horde
 }
 
-// These need a real canvas. They're spied on after loading, rather than with
-// jest.mock, because imageUtils and ImageParamsForApi import each other and a
-// partial mock would hand one of them a half-built module.
+// Stub the browser operations that need a real canvas after loading the modules.
 const stubBrowserImageHelpers = () => {
   const imageUtils = require('app/_utils/imageUtils')
   const helperUtils = require('app/_utils/helperUtils')

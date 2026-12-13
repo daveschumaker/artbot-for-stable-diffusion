@@ -11,7 +11,7 @@ interface Point {
 
 import { SourceProcessing } from '_types/horde'
 import DefaultPromptInput from './DefaultPromptInput'
-import { inferMimeTypeFromBase64 } from 'app/_utils/imageUtils'
+import { inferMimeTypeFromBase64 } from 'app/_utils/imageData'
 import { storeCanvas } from 'app/_store/canvasStore'
 
 export const clearedInpaintingMask = {

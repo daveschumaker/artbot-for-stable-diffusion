@@ -1,4 +1,4 @@
-import { nearestWholeMultiple } from './imageUtils'
+import { nearestWholeMultiple } from './numberUtils'
 
 interface GetCanvasHeight {
   baseHeight?: number

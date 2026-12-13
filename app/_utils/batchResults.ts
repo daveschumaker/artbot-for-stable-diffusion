@@ -10,7 +10,6 @@ import {
   refreshPolledBatch
 } from 'app/_controllers/pendingJobsCache'
 import { requestedImageCount } from './batchRequests'
-import { downloadBatch } from './batchDownloads'
 import {
   describeFailures,
   failureReason,
@@ -108,7 +107,19 @@ export async function collectImages(
   const kudos = imageShare(job, status.kudos ?? 0, stored, incoming.length)
   let result
   try {
-    result = await downloadBatch(job, incoming, kudos, final, saved)
+    // The sidebar imports cancellation, which can also collect results.
+    // Only fetch the image pipeline once there are new images to save.
+    if (incoming.length) {
+      const { downloadBatch } = await import('./imageCache')
+      result = await downloadBatch(job, incoming, kudos, final, saved)
+    } else {
+      result = {
+        added: [],
+        failed: [],
+        retrying: false,
+        firstFailures: { ...job.batchFirstFailures }
+      }
+    }
   } catch (error) {
     if ((error as Error).name === 'QuotaExceededError')
       setStorageQuotaLimit(true)

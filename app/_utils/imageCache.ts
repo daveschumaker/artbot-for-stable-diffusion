@@ -91,6 +91,9 @@ const checkImageJob = async (jobId: string): Promise<CheckImage> => {
 }
 
 export { isSubmittingJob } from './batchSubmissionOwner'
+// Share the scheduler's lazy entry point with cancellation and recovery.
+// Each path needs the same image validation, metadata and thumbnail code.
+export { downloadBatch } from './batchDownloads'
 
 /**
  * Claims a waiting job and sends it to the Horde. A job this tab is already

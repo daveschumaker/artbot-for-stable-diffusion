@@ -1,5 +1,5 @@
 import { ImageSize } from '_types'
-import { orientationDetails } from 'app/_utils/imageUtils'
+import { ImageOrientation } from './ImageOrientation'
 import CreateImageRequest from './CreateImageRequest'
 import DefaultPromptInput from './DefaultPromptInput'
 
@@ -18,11 +18,11 @@ class UpscaleImageRequest extends CreateImageRequest {
       post_processing = [],
       width
     } = params
-    const imageSize: ImageSize = orientationDetails(
-      orientationType,
+    const imageSize: ImageSize = ImageOrientation.getOrientationDetails({
+      orientation: orientationType,
       height,
       width
-    )
+    })
 
     this.orientation = imageSize.orientation
     this.width = Number(imageSize.width)

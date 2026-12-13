@@ -98,12 +98,18 @@ const ImageOrientationOptions = () => {
 
     if (!baselineLoaded && baseline) {
       if (baseline === 'stable_diffusion_xl') {
-        const updatedSizes = scaleProportionally(input.height, input.width)
-        setInput({
-          models: [...input.models], // Leaving this out causes the model to get overwritten.
-          height: updatedSizes.newHeight,
-          width: updatedSizes.newWidth
-        })
+        const { newHeight, newWidth } = scaleProportionally(
+          input.height,
+          input.width
+        )
+        // Replacing an unchanged draft invalidates an open cost estimate.
+        if (newHeight !== input.height || newWidth !== input.width) {
+          setInput({
+            models: [...input.models],
+            height: newHeight,
+            width: newWidth
+          })
+        }
         setBaselineLoaded(true)
       }
     }

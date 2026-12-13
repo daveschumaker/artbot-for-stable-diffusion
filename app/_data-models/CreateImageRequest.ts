@@ -1,7 +1,8 @@
 import { AiHordeEmbedding, SavedLora } from '_types/artbot'
 import { Common, ImageSize, JobStatus } from '_types'
 import { uuidv4 } from 'app/_utils/appUtils'
-import { orientationDetails, randomSampler } from 'app/_utils/imageUtils'
+import { randomSampler } from 'app/_utils/imageRequestOptions'
+import { ImageOrientation } from './ImageOrientation'
 import { getModelVersion, validModelsArray } from 'app/_utils/modelUtils'
 import { SourceProcessing } from 'app/_utils/promptUtils'
 import AppSettings from './AppSettings'
@@ -329,7 +330,9 @@ class CreateImageRequest {
   }
 
   static getRandomOrientation() {
-    const imageSize: ImageSize = orientationDetails('random')
+    const imageSize: ImageSize = ImageOrientation.getOrientationDetails({
+      orientation: 'random'
+    })
 
     return {
       orientation: imageSize.orientation,

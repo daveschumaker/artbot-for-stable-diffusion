@@ -38,7 +38,7 @@ import SpinnerV2 from 'app/_components/Spinner'
 import React, { useState } from 'react'
 import { usePendingCardPreview } from './usePendingCardPreview'
 import FlexRow from 'app/_components/FlexRow'
-import { inferMimeTypeFromBase64 } from 'app/_utils/imageUtils'
+import { inferMimeTypeFromBase64 } from 'app/_utils/imageData'
 
 const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
   const [favorited, setFavorited] = useState(imageJob.favorited)

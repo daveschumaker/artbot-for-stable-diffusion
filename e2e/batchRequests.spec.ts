@@ -150,10 +150,68 @@ const requestImages = async (page: Page, prompt: string, count: number) => {
   await page.getByTitle('Create new image').first().click()
 }
 
+for (const count of [1, 2]) {
+  test(`Create loads the image processing code once, only after submission (n=${count})`, async ({
+    page
+  }) => {
+    const horde = createHorde()
+    await horde.install(page)
+    await page.setViewportSize({ width: 1400, height: 900 })
+    if (count > 1) {
+      await page.addInitScript(() => {
+        localStorage.setItem(
+          'appConfig',
+          JSON.stringify({ v: '1', batchImageRequests: true })
+        )
+      })
+    }
+
+    // Check the decoder's diagnostic before and after submission, so a
+    // changed chunk hash is harmless and a stale marker fails the test.
+    const decoderChunks: string[] = []
+    await page.route('**/_next/static/chunks/*.js*', async (route) => {
+      const response = await route.fetch()
+      const script = await response.text()
+      if (script.includes('Unable to decode thumbnail source')) {
+        decoderChunks.push(route.request().url())
+      }
+      await route.fulfill({ response })
+    })
+    await page.goto('/artbot/create')
+    await page.getByRole('button', { name: 'Filter image queue' }).waitFor()
+    await page.getByRole('button', { name: 'Browse model details' }).waitFor()
+    await page
+      .locator('input[type="file"]')
+      .first()
+      .waitFor({ state: 'attached' })
+    expect(decoderChunks).toEqual([])
+
+    await page.getByPlaceholder('Describe your image').fill('blue hills')
+    await page
+      .locator('input[max="200"]:not([type="range"])')
+      .fill(String(count))
+    await page.getByTitle('Create new image').first().click()
+    await expect
+      .poll(() => horde.submissions[0]?.params.n, { timeout: 15000 })
+      .toBe(count)
+    horde.finishAll()
+    await expect
+      .poll(() => completedIds(page), { timeout: 30000 })
+      .toHaveLength(count)
+    await page.locator('[data-virtuoso-scroller]').first().waitFor()
+    expect(decoderChunks).toHaveLength(1)
+  })
+}
+
 test('the calculator quotes 20 + 20 + 5 with only two dry runs and no jobs', async ({
   page
 }) => {
   const horde = await mockBackend(page)
+  // A late SDXL baseline must not close the quote for an already 1024² draft.
+  await page.route('**/artbot/api/models/details', async (route) => {
+    await page.getByText('Dry-run (kudos estimate)').first().waitFor()
+    await route.fallback()
+  })
   await page.route('**/api/v2/find_user', (route) =>
     route.fulfill({
       headers: CORS,

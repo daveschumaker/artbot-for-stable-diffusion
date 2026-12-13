@@ -5,7 +5,7 @@ import { IOrientation } from '_types'
 import {
   calculateAspectRatioFit,
   nearestWholeMultiple
-} from 'app/_utils/imageUtils'
+} from 'app/_utils/numberUtils'
 import { Button } from 'app/_components/Button'
 import PageTitle from 'app/_components/PageTitle'
 import Select from 'app/_components/Select'
