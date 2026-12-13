@@ -23,7 +23,7 @@ const test = base.extend({
   }
 })
 
-test('ordinary startup renders Create before JavaScript without recovery UI', async ({
+test('ordinary startup renders Create before hydration and preserves typing without recovery UI', async ({
   page
 }) => {
   const errors = trackPageErrors(page)
@@ -45,7 +45,10 @@ test('ordinary startup renders Create before JavaScript without recovery UI', as
     ).toBeVisible()
     const prompt = page.getByPlaceholder('Describe your image')
     await expect(prompt).toBeVisible()
-    await expect(prompt).toBeDisabled()
+    await expect(prompt).toBeEditable()
+    await prompt.fill('river at dawn')
+    await prompt.press('ArrowLeft')
+    expect(await page.evaluate(() => !!(window as any)._artbotDb)).toBe(false)
     const count = page.locator('input[max="200"]:not([type="range"])')
     await expect(count).toBeVisible()
     await expect(count).toBeDisabled()
@@ -55,8 +58,19 @@ test('ordinary startup renders Create before JavaScript without recovery UI', as
   } finally {
     release()
   }
-  await expect(page.getByPlaceholder('Describe your image')).toBeEnabled({
+  await expect(page.getByTitle('Create new image').first()).toBeEnabled({
     timeout: 30000
+  })
+  const prompt = page.getByPlaceholder('Describe your image')
+  await expect(prompt).toHaveValue('river at dawn')
+  await expect(prompt).toBeFocused()
+  expect(
+    await prompt.evaluate((field: HTMLTextAreaElement) => field.selectionStart)
+  ).toBe('river at daw'.length)
+  await page.waitForFunction(async () => {
+    const settings = (window as any)._artbotDb.settings
+    const row = await settings.where('name').equals('promptInput').first()
+    return row?.setting.prompt === 'river at dawn'
   })
   expect(errors).toEqual([])
 })
@@ -93,7 +107,20 @@ test('failed preference recovery keeps Create closed until a successful retry', 
     sessionStorage.setItem('interrupted', 'yes')
     localStorage.setItem('ArtBotLibrarySelection:transition', 'invalid')
   })
-  await page.goto('/artbot/create')
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/*.js*', async (route) => {
+    await held
+    await route.fallback()
+  })
+  try {
+    await page.goto('/artbot/create', { waitUntil: 'commit' })
+    await expect(page.getByPlaceholder('Describe your image')).toBeDisabled()
+  } finally {
+    release()
+  }
   const retry = page.getByRole('button', { name: 'Try again' })
   await expect(retry).toBeVisible({ timeout: 30000 })
   const prompt = page.getByPlaceholder('Describe your image')
@@ -102,7 +129,10 @@ test('failed preference recovery keeps Create closed until a successful retry', 
     localStorage.removeItem('ArtBotLibrarySelection:transition')
   )
   await retry.click()
-  await expect(prompt).toBeEnabled({ timeout: 30000 })
+  await expect(page.getByTitle('Create new image').first()).toBeEnabled({
+    timeout: 30000
+  })
+  await expect(prompt).toBeEditable()
 })
 
 for (const committed of [false, true]) {
