@@ -1,4 +1,3 @@
-import memoize from 'memoizee'
 import type { ExportProgress } from 'dexie-export-import/dist/export'
 
 import { db } from 'app/_db/dexie'
@@ -950,8 +949,34 @@ export const _getImageDetails = async (jobId: string) => {
   return await db.completed.where('jobId').equals(jobId).first()
 }
 
-export const getImageDetails = memoize(_getImageDetails, {
-  maxAge: 1000
+// The modal and its children often ask for the same image together. Share a
+// read for one second, scoped to the selected database even across restores.
+const imageReads = new WeakMap<
+  typeof db,
+  Map<string, ReturnType<typeof _getImageDetails>>
+>()
+function readImageDetails(jobId: string) {
+  let reads = imageReads.get(db)
+  if (!reads) {
+    reads = new Map()
+    imageReads.set(db, reads)
+  }
+  const cached = reads.get(jobId)
+  if (cached) return cached
+
+  const read = _getImageDetails(jobId)
+  reads.set(jobId, read)
+  const expire = () => {
+    // An edit may already have invalidated this read and started another.
+    if (reads.get(jobId) === read) reads.delete(jobId)
+  }
+  setTimeout(expire, 1000)
+  read.catch(expire)
+  return read
+}
+
+export const getImageDetails = Object.assign(readImageDetails, {
+  delete: (jobId: string) => imageReads.get(db)?.delete(jobId)
 })
 
 export const getNextImageDetails = async (timestamp: number) => {

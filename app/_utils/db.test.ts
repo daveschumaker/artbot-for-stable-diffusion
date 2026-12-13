@@ -34,6 +34,7 @@ import {
   filterCompletedByModel,
   filterCompletedJobs,
   getDefaultPrompt,
+  getImageDetails,
   getJobImagesFromDexie,
   getNextImageDetails,
   getParentJobDetails,
@@ -112,6 +113,46 @@ afterAll(() => {
 
 describe('completed images', () => {
   beforeEach(seedCompleted)
+
+  it('shares image reads for a second without expiring a newer read after an edit', async () => {
+    jest.useFakeTimers({
+      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask']
+    })
+    try {
+      const first = getImageDetails('a')
+      expect(getImageDetails('a')).toBe(first)
+      await expect(first).resolves.toMatchObject({ jobId: 'a' })
+      jest.advanceTimersByTime(500)
+      getImageDetails.delete('a')
+      const second = getImageDetails('a')
+      expect(second).not.toBe(first)
+      await second
+      jest.advanceTimersByTime(500)
+      expect(getImageDetails('a')).toBe(second)
+      jest.advanceTimersByTime(500)
+      const third = getImageDetails('a')
+      expect(third).not.toBe(second)
+      await third
+    } finally {
+      getImageDetails.delete('a')
+      jest.useRealTimers()
+    }
+  })
+
+  it('allows an immediate retry after a failed image read', async () => {
+    const where = jest
+      .spyOn(db.completed, 'where')
+      .mockImplementationOnce(() => {
+        throw new Error('Read interrupted')
+      })
+    try {
+      await expect(getImageDetails('b')).rejects.toThrow('Read interrupted')
+      await expect(getImageDetails('b')).resolves.toMatchObject({ jobId: 'b' })
+    } finally {
+      where.mockRestore()
+      getImageDetails.delete('b')
+    }
+  })
 
   it('saves one completed record when two tabs finish the same job', async () => {
     await Promise.all([
