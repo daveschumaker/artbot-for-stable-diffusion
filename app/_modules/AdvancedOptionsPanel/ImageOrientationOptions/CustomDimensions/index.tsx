@@ -12,7 +12,7 @@ import { Button } from 'app/_components/Button'
 import Input from 'app/_components/Input'
 import React, { useCallback, useEffect, useState } from 'react'
 import { SetInput } from '_types/artbot'
-import { nearestWholeMultiple } from 'app/_utils/imageUtils'
+import { nearestWholeMultiple } from 'app/_utils/numberUtils'
 import styles from './component.module.css'
 
 const key = 'CustomDimensions'

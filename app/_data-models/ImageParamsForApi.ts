@@ -1,6 +1,6 @@
 import { settingsValues } from './settingsSchema'
 import { SavedLora } from '_types/artbot'
-import { modifyPromptForStylePreset } from 'app/_utils/imageUtils'
+import { modifyPromptForStylePreset } from 'app/_utils/imageRequestOptions'
 import { SourceProcessing } from 'app/_utils/promptUtils'
 import AppSettings from './AppSettings'
 import { Lora, TextualInversion } from '_types/horde'

@@ -1,188 +1,17 @@
 import { createImage } from 'app/_api/createImage'
 import { trackEvent } from 'app/_api/telemetry'
-import { userInfoStore } from 'app/_store/userStore'
 import { showErrorToast } from './notificationUtils'
 import { SourceProcessing } from './promptUtils'
-import { isValidHttpUrl } from './validationUtils'
+import { getBase64, inferMimeTypeFromBase64 } from './imageData'
 import { summarizeSubmission } from './submissionPlan'
 import AppSettings from 'app/_data-models/AppSettings'
 import { isiOS, isSafariBrowser, downloadBlob } from './appUtils'
 import { iterateCompletedJobs } from './db'
-import { basePath } from 'BASE_PATH'
 import ImageParamsForApi, {
   IApiParams,
   IArtBotImageDetails
 } from 'app/_data-models/ImageParamsForApi'
 import { CreateImageJob } from '_types'
-interface OrientationLookup {
-  [key: string]: ImageOrientation
-}
-
-interface ImageOrientation {
-  orientation: string
-  height: number
-  width: number
-}
-
-export const cropToNearest64 = (base64str: string) => {
-  return new Promise((resolve, reject) => {
-    base64str = `data:${inferMimeTypeFromBase64(base64str)};base64,${base64str}`
-
-    // Create a new image element
-    const img = new Image()
-    img.onload = function () {
-      // Create a canvas element
-      const canvas = document.createElement('canvas')
-      const ctx = canvas.getContext('2d')
-
-      // Calculate the new dimensions divisible by 64
-      const newWidth = img.width - (img.width % 64)
-      const newHeight = img.height - (img.height % 64)
-
-      // Calculate the starting position to keep the image centered
-      const startX = (img.width - newWidth) / 2
-      const startY = (img.height - newHeight) / 2
-
-      // Set the canvas dimensions and draw the cropped image
-      canvas.width = newWidth
-      canvas.height = newHeight
-      ctx?.drawImage(
-        img,
-        startX,
-        startY,
-        newWidth,
-        newHeight,
-        0,
-        0,
-        newWidth,
-        newHeight
-      )
-
-      // Convert the canvas back to base64 string
-      const croppedBase64 = canvas.toDataURL()
-      const [, imgBase64String] = croppedBase64.split(';base64,')
-
-      // Return the cropped base64 string, new width, and new height via callback
-      resolve({ croppedBase64: imgBase64String, newWidth, newHeight })
-    }
-    img.onerror = reject
-    img.src = base64str
-  })
-}
-
-export const randomSampler = (steps: number, isImg2Img: boolean) => {
-  const loggedIn = userInfoStore.state.loggedIn
-
-  const samplerArray = [
-    'k_dpm_2_a',
-    'k_dpm_2',
-    'k_euler_a',
-    'k_euler',
-    'k_heun',
-    'k_lms'
-  ]
-
-  // Temporarily hide options due to issues with Stable Horde backend.
-  if (!isImg2Img) {
-    //   samplerArray.push('DDIM')
-    //   samplerArray.push('PLMS')
-    samplerArray.push('k_dpm_fast')
-    samplerArray.push('k_dpm_adaptive')
-    samplerArray.push('k_dpmpp_2m')
-    samplerArray.push('k_dpmpp_2s_a')
-    samplerArray.push('k_dpmpp_sde')
-  }
-
-  if (loggedIn || steps <= 25) {
-    return samplerArray[Math.floor(Math.random() * samplerArray.length)]
-  } else if (!isImg2Img) {
-    const limitedArray = [
-      'k_euler_a',
-      'k_euler',
-      'k_dpm_fast',
-      'k_dpm_adaptive',
-      'k_dpmpp_2m'
-    ]
-    return limitedArray[Math.floor(Math.random() * limitedArray.length)]
-  } else {
-    const limitedArray = ['k_euler_a', 'k_euler']
-    return limitedArray[Math.floor(Math.random() * limitedArray.length)]
-  }
-}
-
-export const orientationDetails = (
-  orientation: string,
-  height: number = 512,
-  width: number = 512
-): ImageOrientation => {
-  const orientationIds = [
-    'landscape-16x9',
-    'landscape',
-    'phone-bg',
-    'portrait',
-    'square',
-    'ultrawide'
-  ]
-  const lookup: OrientationLookup = {
-    'landscape-16x9': {
-      orientation: 'landscape-16x9',
-      height: 576,
-      width: 1024
-    },
-    landscape: {
-      orientation: 'landscape',
-      height: 512,
-      width: 768
-    },
-    portrait: {
-      orientation: 'portrait',
-      height: 768,
-      width: 512
-    },
-    square: {
-      orientation: 'square',
-      height: 512,
-      width: 512
-    },
-    'phone-bg': {
-      orientation: 'phone-bg',
-      height: 1024,
-      width: 448
-    },
-    ultrawide: {
-      orientation: 'ultrawide',
-      height: 448,
-      width: 1024
-    }
-  }
-
-  if (orientation === 'custom') {
-    return {
-      orientation: 'custom',
-      height: nearestWholeMultiple(height),
-      width: nearestWholeMultiple(width)
-    }
-  }
-
-  if (orientation === 'random') {
-    const value =
-      orientationIds[Math.floor(Math.random() * orientationIds.length)]
-
-    return {
-      ...lookup[value]
-    }
-  } else if (lookup[orientation]) {
-    return {
-      ...lookup[orientation]
-    }
-  }
-
-  return {
-    orientation: 'square',
-    height: 512,
-    width: 512
-  }
-}
 
 export const getImageDimensions = (name: string = '', base64String: string) => {
   let fullString = base64String
@@ -337,17 +166,6 @@ export const createNewImage = async (imageParams: CreateImageJob) => {
   }
 }
 
-export const getBase64 = (file: Blob) => {
-  // readAsDataURL always produces a string result.
-  return new Promise<string>((resolve) => {
-    let reader = new FileReader()
-    reader.readAsDataURL(file)
-    reader.onload = () => {
-      return resolve(reader.result as string)
-    }
-  })
-}
-
 export const base64toBlobUrl = async (base64Data: string) => {
   const contentType = inferMimeTypeFromBase64(base64Data)
   const base64 = `data:${contentType};base64,${base64Data}`
@@ -377,121 +195,6 @@ export const base64toBlob = async (
   } catch (err) {
     return null
   }
-}
-
-export const getImageFromUrl = async (imgUrl: string) => {
-  const validUrl = isValidHttpUrl(imgUrl)
-
-  if (!validUrl) {
-    return {
-      success: false,
-      status: 'GET_IMG_FROM_URL_ERROR',
-      message: 'Unable to process image from URL, please try something else.'
-    }
-  }
-
-  const resp = await fetch(`${basePath}/api/img-from-url`, {
-    method: 'POST',
-    body: JSON.stringify({
-      imageUrl: imgUrl
-    }),
-    headers: {
-      'Content-Type': 'application/json'
-    }
-  })
-  const data = await resp.json()
-
-  const { success, imageType, imgBase64String, height, width } = data
-
-  if (!data || !success) {
-    trackEvent({
-      event: 'ERROR_UPLOAD_IMG_BY_URL',
-      context: 'imageUtils',
-      data: {
-        imgUrl
-      }
-    })
-
-    return {
-      success: false,
-      status: 'GET_IMG_FROM_URL_ERROR',
-      message: 'Unable to process image from URL, please try something else.'
-    }
-  }
-
-  trackEvent({
-    event: 'UPLOAD_IMG_BY_URL',
-    context: 'imageUtils',
-    data: {
-      imgUrl
-    }
-  })
-
-  return {
-    success: true,
-    imgUrl,
-    imageType,
-    imgBase64String,
-    height,
-    width
-  }
-}
-
-export const nearestWholeMultiple = (input: number, X = 64) => {
-  let output = Math.round(input / X)
-  if (output === 0 && input > 0) {
-    output += 1
-  }
-
-  output *= X
-
-  return output
-}
-
-interface IPresetParams {
-  prompt: string
-  negative: string
-  stylePreset: string
-}
-
-export const modifyPromptForStylePreset = ({
-  prompt = '',
-  negative = '',
-  stylePreset = 'none'
-}: IPresetParams) => {
-  let stylePresetPrompt = ''
-  let stylePresetNeg = ''
-
-  // If it exists, split negative part off of whole prompt,
-  // so it can be combined with preset negative prompt.
-  let [initPrompt = '', splitNegative = ''] = prompt.split('###')
-
-  // Combine negative split from prompt with actual negative string:
-  splitNegative = splitNegative + ' ' + negative.trim()
-
-  if (stylePreset !== 'none') {
-    // Replace key in preset style text
-    const regex = /{p}/i
-    stylePresetPrompt = stylePresetPrompt.replace(regex, initPrompt.trim())
-  } else {
-    stylePresetPrompt = initPrompt
-    stylePresetNeg = splitNegative.trim()
-  }
-
-  // Handle negative prompt
-  if (stylePresetNeg && splitNegative.trim()) {
-    let negRegex = /{np}/i
-    stylePresetNeg = stylePresetNeg.replace(negRegex, splitNegative.trim())
-    stylePresetPrompt = stylePresetPrompt + ' ### ' + stylePresetNeg
-  } else if (stylePresetNeg && stylePresetNeg.indexOf('{np}') >= 0) {
-    let negRegex = /{np}/i
-    stylePresetNeg = stylePresetNeg.replace(negRegex, '')
-    stylePresetPrompt = stylePresetPrompt + ' ### ' + stylePresetNeg
-  } else if (stylePresetNeg && stylePresetNeg.indexOf('{np}') === -1) {
-    stylePresetPrompt = stylePresetPrompt + ' ### ' + stylePresetNeg
-  }
-
-  return stylePresetPrompt
 }
 
 export const blobToClipboard = async (base64String: string) => {
@@ -745,16 +448,6 @@ export const downloadFile = async (image: any) => {
   return true
 }
 
-export const calculateAspectRatioFit = (
-  srcWidth: number,
-  srcHeight: number,
-  maxWidth: number,
-  maxHeight: number
-) => {
-  const ratio = Math.min(maxWidth / srcWidth, maxHeight / srcHeight)
-  return { width: srcWidth * ratio, height: srcHeight * ratio }
-}
-
 export const countImagesToGenerate = (
   input: Parameters<typeof summarizeSubmission>[0]
 ) => summarizeSubmission(input).images
@@ -812,67 +505,6 @@ export const generateBase64Thumbnail = async (
 
   const [, imgBase64String] = fullDataString.split(';base64,')
   return imgBase64String
-}
-
-export const inferMimeTypeFromBase64 = (base64: string) => {
-  if (base64.startsWith('data:')) {
-    let [data] = base64.split(',', 1)
-    data = data.replace('data:', '')
-    data = data.replace(';base64', '')
-    return data
-  }
-
-  // WebP has the longest signature below, ending at byte 12. Decode only
-  // its 16 base64 characters, even for a multi-megabyte original.
-  let header = base64.slice(0, 16)
-  if (/\s/.test(header)) header = base64.replace(/\s/g, '').slice(0, 16)
-  let byteArray: Uint8Array
-  try {
-    byteArray = Uint8Array.from(atob(header), (char) => char.charCodeAt(0))
-  } catch {
-    return 'unknown'
-  }
-
-  // Check the bytes to identify the format
-  if (byteArray[0] === 0xff && byteArray[1] === 0xd8 && byteArray[2] === 0xff) {
-    return 'image/jpeg'
-  }
-  if (
-    byteArray[0] === 0x89 &&
-    byteArray[1] === 0x50 &&
-    byteArray[2] === 0x4e &&
-    byteArray[3] === 0x47
-  ) {
-    return 'image/png'
-  }
-  if (byteArray[0] === 0x47 && byteArray[1] === 0x49 && byteArray[2] === 0x46) {
-    return 'image/gif'
-  }
-  if (byteArray[0] === 0x42 && byteArray[1] === 0x4d) {
-    return 'image/bmp'
-  }
-  if (
-    byteArray[0] === 0x38 &&
-    byteArray[1] === 0x42 &&
-    byteArray[2] === 0x50 &&
-    byteArray[3] === 0x53
-  ) {
-    return 'image/psd'
-  }
-  if (
-    byteArray[0] === 0x52 &&
-    byteArray[1] === 0x49 &&
-    byteArray[2] === 0x46 &&
-    byteArray[3] === 0x46 &&
-    byteArray[8] === 0x57 &&
-    byteArray[9] === 0x45 &&
-    byteArray[10] === 0x42 &&
-    byteArray[11] === 0x50
-  ) {
-    return 'image/webp'
-  }
-
-  return 'unknown'
 }
 
 export const isBase64UrlImage = async (base64String: string) => {

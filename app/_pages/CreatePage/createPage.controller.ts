@@ -4,7 +4,6 @@ import DefaultPromptInput from 'app/_data-models/DefaultPromptInput'
 import { Dispatch } from 'react'
 import { resetSavedDrawingState } from 'app/_store/canvasStore'
 import type { InputAction } from 'app/_modules/InputProvider/context'
-import { logDataForDebugging } from 'app/_utils/debugTools'
 import { showErrorToast, showSuccessToast } from 'app/_utils/notificationUtils'
 import { SourceProcessing, savePromptHistory } from 'app/_utils/promptUtils'
 import PromptInputSettings from 'app/_data-models/PromptInputSettings'
@@ -91,17 +90,10 @@ export const handleCreateClick = async ({
   // A failed chunk load must leave the form usable and the prompt intact.
   let result
   try {
-    const [{ default: CreateImageRequest }, { createImageJob }] =
-      await Promise.all([
-        import('app/_data-models/CreateImageRequest'),
-        import('app/_utils/V2/createImageJob')
-      ])
-    const request = new CreateImageRequest(inputToSubmit)
-    logDataForDebugging({
-      name: 'index#handle_submit.CreateImageRequest',
-      data: request
-    })
-    result = await createImageJob(request)
+    const { createImageJobFromInput } = await import(
+      'app/_utils/V2/createImageJob'
+    )
+    result = await createImageJobFromInput(inputToSubmit)
   } catch {
     setPending(false)
     showErrorToast({

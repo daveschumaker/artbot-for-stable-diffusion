@@ -17,7 +17,7 @@ import {
   setI2iUploaded
 } from 'app/_store/canvasStore'
 import { userInfoStore } from 'app/_store/userStore'
-import { nearestWholeMultiple } from 'app/_utils/imageUtils'
+import { nearestWholeMultiple } from 'app/_utils/numberUtils'
 import {
   submissionModels,
   estimateSubmission,

@@ -3,11 +3,9 @@ import React, { useCallback } from 'react'
 import { useDropzone } from 'react-dropzone'
 import styles from './component.module.css'
 
-import {
-  cropToNearest64,
-  getBase64,
-  nearestWholeMultiple
-} from 'app/_utils/imageUtils'
+import { getBase64 } from 'app/_utils/imageData'
+import { nearestWholeMultiple } from 'app/_utils/numberUtils'
+import { cropToNearest64 } from 'app/_utils/imageUpload'
 import { IconPlus } from '@tabler/icons-react'
 
 const imgConfig = {

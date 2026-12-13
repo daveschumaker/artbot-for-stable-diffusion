@@ -1,4 +1,5 @@
-import { countImagesToGenerate, inferMimeTypeFromBase64 } from './imageUtils'
+import { inferMimeTypeFromBase64 } from './imageData'
+import { countImagesToGenerate } from './imageUtils'
 
 describe('inferMimeTypeFromBase64', () => {
   it('reads only the signature of a large image and tolerates a damaged header', () => {

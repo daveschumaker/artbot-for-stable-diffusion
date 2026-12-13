@@ -1,6 +1,19 @@
 import { createPendingJobs } from '../pendingUtils'
 import { expandSubmission, SubmissionError } from '../submissionPlan'
-import type CreateImageRequest from 'app/_data-models/CreateImageRequest'
+import CreateImageRequest from 'app/_data-models/CreateImageRequest'
+import type DefaultPromptInput from 'app/_data-models/DefaultPromptInput'
+import { logDataForDebugging } from '../debugTools'
+
+// One lazy entry point for the form. Queue planning also uses the request
+// constructor, so loading them separately duplicates it in both chunks.
+export function createImageJobFromInput(input: DefaultPromptInput) {
+  const request = new CreateImageRequest(input)
+  logDataForDebugging({
+    name: 'index#handle_submit.CreateImageRequest',
+    data: request
+  })
+  return createImageJob(request)
+}
 
 export const createImageJob = async (
   newImageRequest: CreateImageRequest

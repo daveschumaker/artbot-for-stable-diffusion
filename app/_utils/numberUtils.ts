@@ -17,6 +17,16 @@ export const nearestWholeMultiple = (input: number, X = 64) => {
   return output
 }
 
+export const calculateAspectRatioFit = (
+  srcWidth: number,
+  srcHeight: number,
+  maxWidth: number,
+  maxHeight: number
+) => {
+  const ratio = Math.min(maxWidth / srcWidth, maxHeight / srcHeight)
+  return { width: srcWidth * ratio, height: srcHeight * ratio }
+}
+
 export const relativeTimeSec = ({
   now,
   compare
