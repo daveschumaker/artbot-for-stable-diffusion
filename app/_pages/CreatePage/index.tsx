@@ -33,7 +33,7 @@ import useComponentState from 'app/_hooks/useComponentState'
 import {
   renderSavedMask,
   restoreCanvasLayers
-} from 'app/_controllers/imageDetailsCommon'
+} from 'app/_controllers/restoreCanvas'
 import { handleCreateClick } from './createPage.controller'
 import PromptInput from 'app/_pages/CreatePage/PromptInput'
 import OptionsPanel from 'app/_pages/CreatePage/OptionsPanel'

@@ -1,9 +1,5 @@
 import UpscaleImageRequest from 'app/_data-models/UpscaleImageRequest'
-import {
-  cloneFromImage,
-  setI2iUploaded,
-  storeCanvas
-} from 'app/_store/canvasStore'
+import { setI2iUploaded } from 'app/_store/canvasStore'
 import { setImageForInterrogation } from 'app/_utils/interrogateUtils'
 import { createPendingRerollJob } from 'app/_utils/pendingUtils'
 import {
@@ -14,29 +10,7 @@ import {
 import Samplers from 'app/_data-models/Samplers'
 import CreateImageRequest from 'app/_data-models/CreateImageRequest'
 import { createImageJob } from 'app/_utils/V2/createImageJob'
-import type DefaultPromptInput from 'app/_data-models/DefaultPromptInput'
-
-export const restoreCanvasLayers = ({
-  canvasData,
-  maskData
-}: Pick<DefaultPromptInput, 'canvasData' | 'maskData'>) => {
-  storeCanvas('drawLayer', canvasData)
-  storeCanvas('maskLayer', maskData)
-  cloneFromImage(canvasData)
-}
-
-export const renderSavedMask = async (
-  {
-    maskData,
-    height,
-    width
-  }: Pick<DefaultPromptInput, 'maskData' | 'height' | 'width'>,
-  signal?: AbortSignal
-) => {
-  if (!maskData) return ''
-  const CreateCanvas = (await import('app/_data-models/CreateCanvas')).default
-  return CreateCanvas.getMaskForInput(maskData, height, width, signal)
-}
+import { renderSavedMask, restoreCanvasLayers } from './restoreCanvas'
 
 export const interrogateImage = (imageDetails: any) => {
   setImageForInterrogation(imageDetails)

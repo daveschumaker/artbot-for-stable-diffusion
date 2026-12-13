@@ -9,16 +9,18 @@ import {
   useState
 } from 'react'
 import { usePathname } from 'next/navigation'
+import dynamic from 'next/dynamic'
 import { useLibraryReady } from './LibraryRecovery'
 
-const BackgroundReady = createContext(true)
+const GlobalDataSync = dynamic(() => import('app/_modules/GlobalDataSync'), {
+  loading: () => null
+})
 const DraftRestored = createContext<() => void>(() => {})
 
-export const useBackgroundReady = () => useContext(BackgroundReady)
 export const useDraftRestored = () => useContext(DraftRestored)
 
 // Only a cold Create visit has a draft competing with initial catalog and
-// sidebar work. Never pause queue processing or restart services on navigation.
+// account queries. Never pause queue processing or restart services on navigation.
 export default function DraftStartup({ children }: { children: ReactNode }) {
   const libraryReady = useLibraryReady()
   const pathname = usePathname()
@@ -37,11 +39,10 @@ export default function DraftStartup({ children }: { children: ReactNode }) {
 
   return (
     <DraftRestored.Provider value={release}>
-      <BackgroundReady.Provider
-        value={libraryReady && (started || pathname !== '/create')}
-      >
-        {children}
-      </BackgroundReady.Provider>
+      {children}
+      {libraryReady && (started || pathname !== '/create') && (
+        <GlobalDataSync />
+      )}
     </DraftRestored.Provider>
   )
 }

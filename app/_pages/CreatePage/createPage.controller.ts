@@ -1,14 +1,12 @@
 import { submissionModels } from 'app/_utils/submissionPlan'
 import AppSettings from 'app/_data-models/AppSettings'
-import CreateImageRequest from 'app/_data-models/CreateImageRequest'
 import DefaultPromptInput from 'app/_data-models/DefaultPromptInput'
 import { Dispatch } from 'react'
-import { getCanvasStore, resetSavedDrawingState } from 'app/_store/canvasStore'
+import { resetSavedDrawingState } from 'app/_store/canvasStore'
 import type { InputAction } from 'app/_modules/InputProvider/context'
 import { logDataForDebugging } from 'app/_utils/debugTools'
 import { showErrorToast, showSuccessToast } from 'app/_utils/notificationUtils'
 import { SourceProcessing, savePromptHistory } from 'app/_utils/promptUtils'
-import { createImageJob } from 'app/_utils/V2/createImageJob'
 import PromptInputSettings from 'app/_data-models/PromptInputSettings'
 import { updateAdEventTimestamp } from 'app/_store/appStore'
 
@@ -31,9 +29,6 @@ export const handleCreateClick = async ({
   router,
   disableRedirect = false
 }: CreateClick) => {
-  // TODO: Rather than directly send to API, we should queue up
-  // jobs so we only ever send one job at a time to the API?
-
   if (pending) {
     return
   }
@@ -45,14 +40,6 @@ export const handleCreateClick = async ({
 
   updateAdEventTimestamp()
   setPending(true)
-
-  const imageJobData = {
-    ...input
-  }
-
-  if (getCanvasStore().cached && getCanvasStore().canvasRef) {
-    imageJobData.canvasData = { ...getCanvasStore() }
-  }
 
   const inputToSubmit = { ...input }
 
@@ -100,13 +87,28 @@ export const handleCreateClick = async ({
 
   savePromptHistory(input.prompt)
 
-  logDataForDebugging({
-    name: 'index#handle_submit.CreateImageRequest',
-
-    data: new CreateImageRequest(inputToSubmit)
-  })
-
-  const result = await createImageJob(new CreateImageRequest(inputToSubmit))
+  // Set pending and capture the submitted draft before waiting for code.
+  // A failed chunk load must leave the form usable and the prompt intact.
+  let result
+  try {
+    const [{ default: CreateImageRequest }, { createImageJob }] =
+      await Promise.all([
+        import('app/_data-models/CreateImageRequest'),
+        import('app/_utils/V2/createImageJob')
+      ])
+    const request = new CreateImageRequest(inputToSubmit)
+    logDataForDebugging({
+      name: 'index#handle_submit.CreateImageRequest',
+      data: request
+    })
+    result = await createImageJob(request)
+  } catch {
+    setPending(false)
+    showErrorToast({
+      message: 'Could not prepare this request. Your prompt is ready to retry.'
+    })
+    return
+  }
   if (!result.success) {
     setPending(false)
     showErrorToast({
