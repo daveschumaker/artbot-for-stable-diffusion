@@ -38,7 +38,6 @@ import {
   updatePendingJobId,
   updatePendingJobV2
 } from 'app/_controllers/pendingJobsCache'
-import { initBlob } from './blobUtils'
 import { promptMetadataText, withPromptMetadata } from './promptMetadata'
 import { isBatchRequest } from './batchRequests'
 import {
@@ -627,7 +626,6 @@ export const checkCurrentJob = async (imageDetails: any) => {
       for (const idx in imgDetailsFromApi.generations) {
         const image = imgDetailsFromApi.generations[idx]
         if ('base64String' in image && image.base64String) {
-          initBlob()
           // Insert exif information in the image
           const metaData = promptMetadataText(job, image.seed)
           const stamped = await withPromptMetadata(image.base64String, metaData)

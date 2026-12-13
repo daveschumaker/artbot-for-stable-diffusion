@@ -1,7 +1,6 @@
 import { createImage } from 'app/_api/createImage'
 import { trackEvent } from 'app/_api/telemetry'
 import { userInfoStore } from 'app/_store/userStore'
-import { initBlob } from './blobUtils'
 import { showErrorToast } from './notificationUtils'
 import { SourceProcessing } from './promptUtils'
 import { isValidHttpUrl } from './validationUtils'
@@ -496,15 +495,18 @@ export const modifyPromptForStylePreset = ({
 }
 
 export const blobToClipboard = async (base64String: string) => {
-  initBlob()
-
   const toPNG = async () => {
-    const image = await base64toBlob(base64String)
+    // Keep the import inside the promise passed to Safari's ClipboardItem.
+    const [image, { initBlob }] = await Promise.all([
+      base64toBlob(base64String),
+      import('./blobUtils')
+    ])
 
     if (!image) {
       throw new Error('Unable to read the image')
     }
 
+    initBlob()
     return await image.toPNG()
   }
 
@@ -567,6 +569,8 @@ const toDownloadBlob = async (
   const sameFormat = input.type === DOWNLOAD_FORMATS[format].mimeType
 
   try {
+    const { initBlob } = await import('./blobUtils')
+    initBlob()
     return await DOWNLOAD_FORMATS[format].convert(input)
   } catch (err) {
     console.log(`Error converting image to ${format}`, err)
@@ -583,8 +587,6 @@ export const downloadImages = async ({
   signal,
   writable
 }: any) => {
-  initBlob()
-
   const { downloadZip } = await import('client-zip')
   const fileDetails: any = []
   let included = 0,
@@ -724,7 +726,6 @@ export const downloadImages = async ({
 
 // Resolves to false, after telling the user, if the image can't be downloaded.
 export const downloadFile = async (image: any) => {
-  initBlob()
   const fileType = getDownloadFormat()
   const blob = await toDownloadBlob(image.base64String, fileType)
 
@@ -758,19 +759,14 @@ export const countImagesToGenerate = (
   input: Parameters<typeof summarizeSubmission>[0]
 ) => summarizeSubmission(input).images
 
-const dataUrlToFile = (dataUrl: string, filename: string): File | undefined => {
-  dataUrl = `data:image/webp;base64,` + dataUrl
-  const arr = dataUrl.split(',')
-  if (arr.length < 2) {
-    return undefined
-  }
-  const mimeArr = arr[0].match(/:(.*?);/)
-  if (!mimeArr || mimeArr.length < 2) {
-    return undefined
-  }
-  const mime = mimeArr[1]
-  const buff = Buffer.from(arr[1], 'base64')
-  return new File([buff], filename, { type: mime })
+// Use the browser decoder instead of shipping Node's Buffer polyfill.
+const thumbnailBytes = (base64: string) => {
+  if (Uint8Array.fromBase64) return Uint8Array.fromBase64(base64)
+
+  const decoded = atob(base64)
+  const bytes = new Uint8Array(decoded.length)
+  for (let i = 0; i < decoded.length; i++) bytes[i] = decoded.charCodeAt(i)
+  return bytes
 }
 
 export const generateBase64Thumbnail = async (
@@ -781,12 +777,14 @@ export const generateBase64Thumbnail = async (
   quality: number = 0.9
 ) => {
   let fullDataString: any
-  let file: any
+  let file: File
 
   try {
-    file = dataUrlToFile(base64, `${jobId}.webp`)
+    file = new File([thumbnailBytes(base64)], `${jobId}.webp`, {
+      type: 'image/webp'
+    })
   } catch (err) {
-    console.log(`dataUrlToFile`, dataUrlToFile)
+    console.log('Unable to decode thumbnail source', err)
     return
   }
 

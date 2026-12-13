@@ -234,6 +234,22 @@ describe('Pending Jobs Tests', () => {
     expect(getPendingJob('123')).toEqual(mockJob)
   })
 
+  it('isolates nested batch data from the submitting tab and queue readers', () => {
+    const generation = { id: 'image-1', seed: '42' }
+    setPendingJob({
+      ...mockJob,
+      batchCancelStatus: { generations: [generation] }
+    })
+    generation.seed = 'changed'
+    const snapshot = createPanelSnapshotReader()()
+    snapshot.other[0].batchCancelStatus!.generations![0].seed = 'edited'
+    getPendingJob('123').batchCancelStatus!.generations!.pop()
+
+    expect(getPendingJob('123').batchCancelStatus?.generations).toEqual([
+      { id: 'image-1', seed: '42' }
+    ])
+  })
+
   it('updates a pending job', () => {
     setPendingJob(mockJob)
     const updatedJob = { ...mockJob, jobStatus: JobStatus.Processing }

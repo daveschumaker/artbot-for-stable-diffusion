@@ -1,5 +1,4 @@
 import { base64toBlob } from './imageUtils'
-import { blobToBase64 } from './blobUtils'
 
 interface MetadataJob {
   prompt?: string
@@ -26,12 +25,16 @@ export const withPromptMetadata = async (
   metaData: string
 ) => {
   try {
-    const blob = await base64toBlob(base64String)
+    const [blob, { initBlob, blobToBase64 }] = await Promise.all([
+      base64toBlob(base64String),
+      import('./blobUtils')
+    ])
 
     if (!blob) {
       return null
     }
 
+    initBlob()
     const stamped = await blob.addOrUpdateExifData(metaData)
     return (await blobToBase64(stamped)).split(',')[1]
   } catch (err) {

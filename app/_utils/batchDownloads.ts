@@ -4,7 +4,6 @@ import {
   setPendingJob,
   updatePendingJobProperties
 } from 'app/_controllers/pendingJobsCache'
-import { initBlob } from './blobUtils'
 import { generateBase64Thumbnail } from './imageUtils'
 import { promptMetadataText, withPromptMetadata } from './promptMetadata'
 import {
@@ -46,7 +45,6 @@ const saveImage = async ({
   batchIndex: number
   kudos: number
 }) => {
-  initBlob()
   const seed = String(gen.seed ?? '')
   const stamped = await withPromptMetadata(
     base64String,

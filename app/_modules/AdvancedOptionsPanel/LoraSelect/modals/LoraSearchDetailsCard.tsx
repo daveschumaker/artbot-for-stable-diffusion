@@ -16,6 +16,7 @@ import Linker from 'app/_components/Linker'
 import DOMPurify from 'isomorphic-dompurify'
 import { useCallback, useState } from 'react'
 import { Embedding, ModelVersion } from '_types/civitai'
+import type { SavedLora } from '_types/artbot'
 import { handleConvertLora } from '../loraUtils'
 import Select from 'app/_components/Select'
 
@@ -39,12 +40,11 @@ const isFavorite = (tiId: string) => {
 export default function LoraSearchDetailsCard({
   embedding,
   handleClose = () => {},
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars, no-unused-vars
-  handleAddLora = (lora: Embedding, version: ModelVersion) => {}
+  handleAddLora
 }: {
   embedding: Embedding
   handleClose: () => any
-  handleAddLora: (lora: Embedding, version: ModelVersion) => any
+  handleAddLora: (lora: SavedLora) => void
 }) {
   const [version, setVersion] = useState(embedding.modelVersions[0])
   const [favorited, setFavorited] = useState(isFavorite(embedding.id as string))
@@ -326,7 +326,7 @@ export default function LoraSearchDetailsCard({
             </Button>
             <Button
               onClick={() => {
-                handleAddLora(embedding, version)
+                handleAddLora(handleConvertLora(embedding, version))
                 handleClose()
               }}
               size="small"

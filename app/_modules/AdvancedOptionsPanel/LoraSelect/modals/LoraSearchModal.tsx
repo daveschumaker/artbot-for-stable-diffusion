@@ -1,6 +1,6 @@
 import DropdownOptions from 'app/_modules/DropdownOptions'
 import React, { useState } from 'react'
-import { Embedding, ModelVersion } from '_types/civitai'
+import type { SavedLora } from '_types/artbot'
 import FlexCol from 'app/_components/FlexCol'
 import Input from 'app/_components/Input'
 import { Button } from 'app/_components/Button'
@@ -14,8 +14,10 @@ import { useCivitaiSearch } from 'app/_hooks/useCivitaiSearch'
 
 const LoraSearchModal = ({
   handleClose = () => {},
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars, no-unused-vars
-  handleAddLora = (lora: Embedding, version: ModelVersion) => {}
+  handleAddLora
+}: {
+  handleClose?: () => void
+  handleAddLora: (lora: SavedLora) => void
 }) => {
   const [showOptionsMenu, setShowOptionsMenu] = useState(false)
   const [showNsfw, setShowNsfw] = useState(AppSettings.get('civitaiShowNsfw'))
