@@ -1,11 +1,7 @@
 import { appInfoStore, setUnsupportedBrowser } from 'app/_store/appStore'
 import { JobStatus } from '_types'
 import { isAppActive } from 'app/_utils/appUtils'
-import {
-  checkCurrentJob,
-  isSubmittingJob,
-  sendJobToApi
-} from 'app/_utils/imageCache'
+import { isSubmittingJob } from 'app/_utils/batchSubmissionOwner'
 import { sleep } from 'app/_utils/sleep'
 import { POLL_COMPLETED_JOBS_INTERVAL } from '_constants'
 import { pageIsPrimaryWindow } from 'app/_utils/primaryWindow'
@@ -27,6 +23,18 @@ const polling = new Set<number>()
 
 let pendingJobs: any = []
 let enableDebugLogs = false
+
+// An idle queue needs the index and claim recovery, but no image codecs or
+// network handlers. Retry failed chunk downloads on the next scheduler pass.
+let handlers: typeof import('app/_utils/imageCache') | undefined
+async function loadHandlers() {
+  try {
+    handlers = await import('app/_utils/imageCache')
+    return handlers
+  } catch (error) {
+    logDebug('Queue handlers unavailable', error)
+  }
+}
 
 let isAppCurrentlyActive = isAppActive()
 
@@ -90,6 +98,12 @@ export const checkMultiPendingJobs = async (background = false) => {
     return
   }
 
+  let worker = handlers
+  if (!worker) {
+    if (!getProcessingOrQueuedJobs(pendingJobs).length) return
+    worker = await loadHandlers()
+    if (!worker || !isAppActive()) return
+  }
   const processingOrQueued = getProcessingOrQueuedJobs(pendingJobs)
   // The submission cap can shrink while work is running. Keep polling every
   // accepted request, spacing starts but never waiting on another download.
@@ -97,7 +111,8 @@ export const checkMultiPendingJobs = async (background = false) => {
   for (const job of processingOrQueued) {
     if (polling.has(job.id)) continue
     polling.add(job.id)
-    const check = checkCurrentJob(job)
+    const check = worker
+      .checkCurrentJob(job)
       .then(() => {})
       .catch(async (error) => {
         logDebug('Job check deferred', error)
@@ -115,6 +130,14 @@ export const createImageJobs = async () => {
   if (typeof window === 'undefined' || pendingJobs.length === 0) {
     return
   }
+
+  if (
+    !handlers &&
+    !pendingJobs.some((job: any) => job.jobStatus === JobStatus.Waiting)
+  )
+    return
+  const worker = handlers ?? (await loadHandlers())
+  if (!worker) return
 
   if (appInfoStore.state.storageQuotaLimit) {
     logDebug(`Unable to request image. Storage Quota limit is full.`)
@@ -140,7 +163,7 @@ export const createImageJobs = async () => {
       job.jobStatus === JobStatus.Waiting && !isSubmittingJob(job.id)
   )
   for (const job of waiting.slice(0, Math.min(2, slots)))
-    await sendJobToApi(job)
+    await worker.sendJobToApi(job)
   if (waiting.length) await fetchPendingImageJobs()
 }
 

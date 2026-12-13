@@ -41,7 +41,11 @@ import {
 import { initBlob } from './blobUtils'
 import { promptMetadataText, withPromptMetadata } from './promptMetadata'
 import { isBatchRequest } from './batchRequests'
-import { submissionLockName, withBatchSubmission } from './batchSubmissionOwner'
+import {
+  submissionLockName,
+  submittingJobIds,
+  withBatchSubmission
+} from './batchSubmissionOwner'
 import { checkBatchJob } from './batchJobs'
 
 // Dynamically change fetch interval
@@ -87,11 +91,7 @@ const checkImageJob = async (jobId: string): Promise<CheckImage> => {
   }
 }
 
-// Jobs this tab is claiming or submitting, by table id.
-const submittingJobIds = new Set<number>()
-
-/** Whether this tab is already claiming or submitting the job. */
-export const isSubmittingJob = (id: number) => submittingJobIds.has(id)
+export { isSubmittingJob } from './batchSubmissionOwner'
 
 /**
  * Claims a waiting job and sends it to the Horde. A job this tab is already

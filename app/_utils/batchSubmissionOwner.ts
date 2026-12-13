@@ -1,3 +1,8 @@
+// Recovery must be able to check local claims without importing the network
+// and image processing code that owns an active submission.
+export const submittingJobIds = new Set<number>()
+export const isSubmittingJob = (id: number) => submittingJobIds.has(id)
+
 const prefix = 'ArtBotSubmitting:'
 export const submissionLockName = (
   library: string,
