@@ -1,4 +1,3 @@
-import CreateImageRequest from 'app/_data-models/CreateImageRequest'
 import PromptInputSettings from 'app/_data-models/PromptInputSettings'
 import { PromptTypes } from '_types'
 import { logDataForDebugging } from './debugTools'
@@ -86,6 +85,9 @@ let initPromptDetails: SavePrompt = {
 let promptDetails: SavePrompt = Object.assign({}, initPromptDetails)
 
 export const savePromptV2 = async (imageDetails: any) => {
+  const { default: CreateImageRequest } = await import(
+    'app/_data-models/CreateImageRequest'
+  )
   const transformJob = CreateImageRequest.toDefaultPromptInput(
     Object.assign({}, imageDetails, { numImages: 1 })
   )

@@ -136,6 +136,52 @@ test('returning to Create restores the latest draft before mounting the sidebar'
   await sidebar.waitFor()
 })
 
+test('a stalled queue download leaves prompt edits and submission live', async ({
+  page
+}) => {
+  await mockBackend(page)
+  await page.setViewportSize({ width: 1400, height: 900 })
+  let release!: () => void
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let blocked = false
+  // Identify the sidebar by its accessible label, independent of chunk hashes.
+  await page.route('**/_next/static/chunks/*.js*', async (route) => {
+    const response = await route.fetch()
+    if ((await response.text()).includes('Filter image queue')) {
+      blocked = true
+      await held
+    }
+    await route.fulfill({ response })
+  })
+  try {
+    await page.goto('/artbot/create', { waitUntil: 'domcontentloaded' })
+    await expect.poll(() => blocked, { timeout: 30000 }).toBe(true)
+    const prompt = page.getByPlaceholder('Describe your image')
+    await prompt.fill('river at {sunrise|sunset}')
+    await expect(page.getByText('Images to request: 2').first()).toBeVisible()
+    await prompt.fill('river at sunrise')
+    await page.evaluate(() => {
+      const db = (window as any)._artbotDb
+      const bulkAdd = db.pending.bulkAdd.bind(db.pending)
+      db.pending.bulkAdd = (rows: any[], ...args: any[]) => {
+        ;(window as any).queuedPrompts = rows.map((row) => row.prompt)
+        return bulkAdd(rows, ...args)
+      }
+    })
+    await page.getByTitle('Create new image').first().click()
+    await expect
+      .poll(() => page.evaluate(() => (window as any).queuedPrompts), {
+        timeout: 15000
+      })
+      .toEqual(['river at sunrise'])
+  } finally {
+    release()
+  }
+  await page.getByRole('button', { name: 'Filter image queue' }).waitFor()
+})
+
 test('a delayed enqueue preserves a newer draft with batching off', async ({
   page
 }) => {

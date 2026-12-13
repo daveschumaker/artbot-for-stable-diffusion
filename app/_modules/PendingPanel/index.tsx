@@ -9,8 +9,11 @@ import { useLibraryReady } from 'app/_providers/LibraryRecovery'
 import FlexRow from 'app/_components/FlexRow'
 import styles from './pendingPanel.module.css'
 
-const loadQueue = () => import('./QueueContents')
-const QueueContents = dynamic(loadQueue)
+// Keep the list's Suspense boundary local so a slow chunk cannot suspend
+// a keystroke or submission in the adjacent form.
+const QueueContents = dynamic(() => import('./QueueContents'), {
+  loading: () => null
+})
 
 // Keep in sync with the sidebar breakpoint in pendingPanel.module.css.
 const desktop = () => window.matchMedia('(min-width: 756px)')
@@ -29,11 +32,8 @@ export default function PendingPanel() {
     () => desktop().matches,
     () => false
   )
-  // Start fetching desktop code while the draft loads. Read the leading
-  // cards in parallel with mounting Virtuoso, without blocking the prompt.
-  useEffect(() => {
-    if (visible) void loadQueue().catch(() => {})
-  }, [visible])
+  // The index can warm visible records without downloading the list UI
+  // while the draft is restoring.
   useEffect(() => {
     if (visible && libraryReady) return registerQueueSidebar()
   }, [visible, libraryReady])

@@ -16,7 +16,6 @@ import ModalProvider from './_modules/ModalProvider'
 import QueryProvider from './_providers/QueryProvider'
 import LibraryRecovery, { LibraryContent } from './_providers/LibraryRecovery'
 import DraftStartup from './_providers/DraftStartup'
-import GlobalDataSync from './_modules/GlobalDataSync'
 
 export const metadata: Metadata = {
   metadataBase: new URL(baseHost),
@@ -97,7 +96,6 @@ export default async function RootLayout({
                     <Suspense fallback={null}>
                       <AppInit />
                     </Suspense>
-                    <GlobalDataSync />
                     <AppAnalytics />
                     <PollController />
                     <ToastContainer />

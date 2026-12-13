@@ -2,7 +2,7 @@
 
 import { useStore } from 'statery'
 
-import Toast from '../Toast'
+import dynamic from 'next/dynamic'
 import { useEffectOnce } from 'app/_hooks/useEffectOnce'
 import {
   appInfoStore,
@@ -16,12 +16,12 @@ import {
   multiStore,
   onLocalStorageEvent
 } from 'app/_store/multiStore'
-import { useModal } from '@ebay/nice-modal-react'
-import ImageModal from '../ImageModal'
+import NiceModal from '@ebay/nice-modal-react'
 import { getImageDetails } from 'app/_utils/db'
 
+const Toast = dynamic(() => import('../Toast'))
+
 const PollController = () => {
-  const imagePreviewModal = useModal(ImageModal)
   const appState = useStore(appInfoStore)
   const multiState = useStore(multiStore)
   const { newImageReady, showImageReadyToast } = appState
@@ -54,10 +54,13 @@ const PollController = () => {
           disableAutoClose={false}
           handleClose={handleCloseToast}
           handleImageClick={async () => {
-            const imageDetails = await getImageDetails(newImageReady)
+            const [{ default: ImageModal }, imageDetails] = await Promise.all([
+              import('../ImageModal'),
+              getImageDetails(newImageReady)
+            ])
             setImageDetailsModalOpen(true)
-            imagePreviewModal.show({
-              handleClose: () => imagePreviewModal.remove(),
+            NiceModal.show(ImageModal, {
+              handleClose: () => NiceModal.remove(ImageModal),
               imageDetails
             })
           }}
