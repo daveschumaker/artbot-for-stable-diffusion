@@ -113,6 +113,19 @@ const CreatePage = ({ className }: { className: string }) => {
 
   const router = useRouter()
   const restored = useRef(false)
+  const promptField = useRef<
+    (HTMLTextAreaElement & { artbotEdited?: boolean }) | null
+  >(null)
+  const [previousPrompt, setPreviousPrompt] = useState('')
+
+  // Edits made before pageLoaded bypass the provider's normal autosave.
+  // Save only the merged draft, never the defaults shown during hydration.
+  useLayoutEffect(() => {
+    const field = promptField.current
+    if (restoreStatus !== 'ready' || !field?.artbotEdited) return
+    delete field.artbotEdited
+    PromptInputSettings.saveAllInput(input)
+  }, [restoreStatus, input])
 
   const [pending, setPending] = useState(false)
 
@@ -189,6 +202,7 @@ const CreatePage = ({ className }: { className: string }) => {
         !params?.has('edit')
       )
         return
+      const firstLoad = !restored.current
       restored.current = false
       setRestoreStatus('loading')
 
@@ -375,6 +389,14 @@ const CreatePage = ({ className }: { className: string }) => {
           })
         }
       }
+      const field = promptField.current
+      if (firstLoad && field?.artbotEdited) {
+        if (initialState.prompt !== field.value)
+          setPreviousPrompt(initialState.prompt)
+        initialState.prompt = field.value
+      } else {
+        setPreviousPrompt('')
+      }
       setInput({ ...(initialState as DefaultPromptInput) })
       setRestoreStatus(maskRestoreFailed ? 'mask-error' : 'ready')
 
@@ -477,18 +499,21 @@ const CreatePage = ({ className }: { className: string }) => {
           {input.source_processing === SourceProcessing.Img2Img && '(img2img)'}
         </PageTitle>
       </div>
-      {/*
-        The saved input loads asynchronously and then replaces the whole form.
-        Anything typed before it finishes would be overwritten (prompt and
-        image count back to their saved values), so the fields stay disabled
-        until it's done.
-      */}
+      <PromptInput
+        promptRef={promptField}
+        restoring={restoreStatus === 'loading'}
+        previousPrompt={previousPrompt}
+        onRestorePrompt={() => {
+          setInput({ prompt: previousPrompt })
+          setPreviousPrompt('')
+        }}
+      />
+      {/* Counts, settings and submission require the complete saved draft. */}
       <fieldset
         disabled={restoreStatus === 'loading'}
         className="m-0 min-w-0 border-0 p-0"
       >
         <div className={clsx('mt-0')}>
-          <PromptInput />
           <FlexRow>
             <FormErrorMessage errors={errors} />
           </FlexRow>

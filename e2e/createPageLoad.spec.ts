@@ -1,9 +1,6 @@
 /**
- * The create page loads its saved input asynchronously and then replaces the
- * whole form. Before the fields were disabled during that load, anything typed
- * in the first moments (prompt and image count) was overwritten about four
- * times in ten. Each run is a fresh browser page, typing as soon as the prompt
- * box exists, so one run catches the old behaviour only some of the time.
+ * The server-rendered prompt can accept edits before hydration. Other fields
+ * wait until restoration so their saved settings cannot overwrite new edits.
  */
 import { expect, test } from '@playwright/test'
 import { mockBackend } from './helpers'
@@ -26,6 +23,68 @@ for (let run = 1; run <= 8; run++) {
     await page.waitForTimeout(2500)
     await expect(prompt).toHaveValue(`typed right away ${run}`)
     await expect(count).toHaveValue('7')
+  })
+}
+
+for (const clear of [false, true]) {
+  test(`pre-hydration ${
+    clear ? 'clearing' : 'typing'
+  } preserves the other saved settings and offers undo`, async ({ page }) => {
+    await mockBackend(page)
+    await page.goto('/artbot/settings')
+    await page.waitForFunction(() => !!(window as any)._artbotDb?.settings)
+    await page.evaluate(async () => {
+      const settings = (window as any)._artbotDb.settings
+      await settings.add({
+        name: 'promptInput',
+        setting: {
+          prompt: 'old draft',
+          negative: 'fog',
+          numImages: 6,
+          models: ['Deliberate']
+        }
+      })
+    })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route('**/*.js*', async (route) => {
+      await gate
+      await route.fallback()
+    })
+    const prompt = page.getByPlaceholder('Describe your image')
+    const submit = page.getByTitle('Create new image').first()
+    try {
+      await page.goto('/artbot/create', { waitUntil: 'commit' })
+      await prompt.fill('new draft')
+      if (clear) await prompt.fill('')
+      await expect(submit).toBeDisabled()
+    } finally {
+      release()
+    }
+    await expect(submit).toBeEnabled({ timeout: 30000 })
+    const expected = clear ? '' : 'new draft'
+    await expect(prompt).toHaveValue(expected)
+    await expect(
+      page.locator('input[max="200"]:not([type="range"])')
+    ).toHaveValue('6')
+    const readSaved = () =>
+      page.evaluate(async () => {
+        const table = (window as any)._artbotDb.settings
+        return (await table.where('name').equals('promptInput').first()).setting
+      })
+    await expect.poll(readSaved).toMatchObject({
+      prompt: expected,
+      negative: 'fog',
+      numImages: 6,
+      models: ['Deliberate']
+    })
+    await page.getByRole('button', { name: 'Restore saved prompt' }).click()
+    await expect(prompt).toHaveValue('old draft')
+    await expect
+      .poll(readSaved)
+      .toMatchObject({ prompt: 'old draft', numImages: 6 })
   })
 }
 
@@ -189,6 +248,7 @@ test('a delayed enqueue preserves a newer draft with batching off', async ({
   await page.goto('/artbot/create')
   const prompt = page.getByPlaceholder('Describe your image')
   await prompt.fill('submitted prompt')
+  await page.waitForFunction(() => !!(window as any)._artbotDb?.pending)
   await page.evaluate(() => {
     const db = (window as any)._artbotDb
     const original = db.pending.bulkAdd.bind(db.pending)
@@ -218,11 +278,13 @@ test('the fields are usable once the saved input has loaded', async ({
 }) => {
   await mockBackend(page)
   await page.goto('/artbot/create')
-  // The server sends a disabled form. Wait for hydration and draft restoration.
+  // The prompt is available first. Wait for full restoration before checking the other fields.
   const prompt = page.getByPlaceholder('Describe your image')
-  await expect(prompt).toBeEnabled({ timeout: 30000 })
+  await expect(page.getByTitle('Create new image').first()).toBeEnabled({
+    timeout: 30000
+  })
+  await expect(prompt).toBeEditable()
   await expect(
     page.locator('input[max="200"]:not([type="range"])')
   ).toBeEnabled()
-  await expect(page.getByTitle('Create new image').first()).toBeEnabled()
 })
