@@ -12,13 +12,13 @@ import SelectModel from '../AdvancedOptionsPanel/SelectModel'
 import SelectSampler from '../AdvancedOptionsPanel/SelectSampler'
 import Steps from '../AdvancedOptionsPanel/Steps'
 import UpscalerOptions from '../AdvancedOptionsPanel/UpscalerOptions'
-import { useInput } from '../InputProvider/context'
+import { useInputOptions } from '../InputProvider/context'
 import ControlNetOptions from '../AdvancedOptionsPanel/ControlNetOptions'
 import Denoise from '../AdvancedOptionsPanel/Denoise'
 import WorkflowOptions from '../AdvancedOptionsPanel/Workflows'
 
 export default function ModelOptions() {
-  const { input } = useInput()
+  const { input } = useInputOptions()
   return (
     <>
       <SelectSampler />

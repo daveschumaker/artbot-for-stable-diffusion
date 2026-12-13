@@ -6,7 +6,7 @@ import DropdownOptions from 'app/_modules/DropdownOptions'
 import Checkbox from 'app/_components/Checkbox'
 import Input from 'app/_components/Input'
 import TooltipComponent from 'app/_components/TooltipComponent'
-import { useInput } from 'app/_modules/InputProvider/context'
+import { useInputOptions } from 'app/_modules/InputProvider/context'
 import Slider from 'app/_components/Slider'
 import styles from './denoise.module.css'
 import NumberInput from 'app/_components/NumberInput'
@@ -21,7 +21,7 @@ interface DenoiseOptions {
 }
 
 export default function Denoise({ hideOptions = false }: DenoiseOptions) {
-  const { input, setInput } = useInput()
+  const { input, setInput } = useInputOptions()
   const [showDropdown, setShowDropdown] = useState(false)
 
   const setStrength = (value: unknown) =>

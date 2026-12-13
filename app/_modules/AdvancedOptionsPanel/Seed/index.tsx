@@ -2,13 +2,13 @@ import { Button } from 'app/_components/Button'
 import FlexRow from 'app/_components/FlexRow'
 import Input from 'app/_components/Input'
 import { IconArrowBarLeft, IconGrain } from '@tabler/icons-react'
-import { useInput } from 'app/_modules/InputProvider/context'
+import { useInputOptions } from 'app/_modules/InputProvider/context'
 import styles from './seed.module.css'
 import OptionsRow from 'app/_modules/AdvancedOptionsPanelV2/OptionsRow'
 import OptionsRowLabel from 'app/_modules/AdvancedOptionsPanelV2/OptionsRowLabel'
 
 export default function Seed() {
-  const { input, setInput } = useInput()
+  const { input, setInput } = useInputOptions()
 
   return (
     <OptionsRow>

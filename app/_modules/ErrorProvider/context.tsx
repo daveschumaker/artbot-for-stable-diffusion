@@ -1,6 +1,12 @@
 'use client'
 
-import React, { createContext, useContext, useEffect, useState } from 'react'
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState
+} from 'react'
 import { useInput } from '../InputProvider/context'
 import { MAX_IMAGE_PIXELS } from '_constants'
 import {
@@ -11,10 +17,10 @@ import { modelStore } from 'app/_store/modelStore'
 import { useStore } from 'statery'
 import { useLibraryReady } from 'app/_providers/LibraryRecovery'
 import AppSettings from 'app/_data-models/AppSettings'
-import { countImagesToGenerate } from 'app/_utils/imageUtils'
+import { summarizeSubmission } from 'app/_utils/submissionPlan'
 import { appInfoStore } from 'app/_store/appStore'
 
-interface InputErrors {
+type InputErrors = {
   fixedSeed?: string
   flaggedPrompt?: string
   forceSelectedWorker?: string
@@ -64,7 +70,7 @@ export const InputErrorsProvider: React.FC<InputErrorsProviderProps> = ({
   const { forceSelectedWorker } = useStore(appInfoStore)
 
   const [blockJobs, setBlockJobs] = useState(false)
-  const [inputErrors, setInputErrors] = useState({})
+  const [inputErrors, setInputErrors] = useState<InputError>({})
 
   const ready = useLibraryReady()
   useEffect(() => {
@@ -130,7 +136,7 @@ export const InputErrorsProvider: React.FC<InputErrorsProviderProps> = ({
         'Prompt length: Your prompt is longer than 1,000 characters. Please disable the prompt replacement filter in order to use this prompt.'
     }
 
-    const totalImagesRequested = countImagesToGenerate(input)
+    const totalImagesRequested = summarizeSubmission(input).images
     if (Boolean(totalImagesRequested > 1 && input.seed)) {
       updateErrors.fixedSeed = `Fixed seed: You are using a fixed seed with multiple images. If this is intended, ignore this warning. (You can still continue).`
     }
@@ -168,23 +174,31 @@ export const InputErrorsProvider: React.FC<InputErrorsProviderProps> = ({
       }
     })
 
-    setInputErrors(updateErrors)
-    setBlockJobs(updateBlockJobs)
-
     if (forceSelectedWorker) {
       updateErrors.forceSelectedWorker = `Your jobs are targeting one specific worker.`
     }
+
+    setInputErrors((previous) => {
+      const entries = Object.entries(updateErrors)
+      return entries.length === Object.keys(previous).length &&
+        entries.every(([key, message]) => previous[key] === message)
+        ? previous
+        : updateErrors
+    })
+    setBlockJobs(updateBlockJobs)
   }, [forceSelectedWorker, input, modelDetails, ready])
 
+  const value = useMemo(
+    () => ({
+      blockJobs,
+      inputErrors: Object.keys(inputErrors).length === 0 ? false : inputErrors,
+      setInputErrors
+    }),
+    [blockJobs, inputErrors]
+  )
+
   return (
-    <InputErrorsContext.Provider
-      value={{
-        blockJobs,
-        inputErrors:
-          Object.keys(inputErrors).length === 0 ? false : inputErrors,
-        setInputErrors
-      }}
-    >
+    <InputErrorsContext.Provider value={value}>
       {children}
     </InputErrorsContext.Provider>
   )

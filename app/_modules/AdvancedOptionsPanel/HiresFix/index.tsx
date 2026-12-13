@@ -1,7 +1,7 @@
 import InputSwitchV2 from '../InputSwitchV2'
-import { useInput } from 'app/_modules/InputProvider/context'
+import { useInputOptions } from 'app/_modules/InputProvider/context'
 const HiresFix = () => {
-  const { input, setInput } = useInput()
+  const { input, setInput } = useInputOptions()
 
   return (
     <InputSwitchV2

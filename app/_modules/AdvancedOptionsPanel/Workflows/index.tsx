@@ -1,5 +1,5 @@
 import Panel from 'app/_components/Panel'
-import { useInput } from 'app/_modules/InputProvider/context'
+import { useInputOptions } from 'app/_modules/InputProvider/context'
 import styles from './component.module.css'
 import OptionsRow from 'app/_modules/AdvancedOptionsPanelV2/OptionsRow'
 import OptionsRowLabel from 'app/_modules/AdvancedOptionsPanelV2/OptionsRowLabel'
@@ -8,7 +8,7 @@ import Select from 'app/_components/Select'
 import Input from 'app/_components/Input'
 
 export default function WorkflowOptions() {
-  const { input, setInput } = useInput()
+  const { input, setInput } = useInputOptions()
 
   const dropdownOptions = [
     { label: 'None', value: '' },

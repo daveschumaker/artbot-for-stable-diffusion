@@ -14,7 +14,10 @@ export function useAvailableModels({
   filterNsfw = false,
   sort = 'workers'
 }: {
-  input: DefaultPromptInput
+  input: Pick<
+    DefaultPromptInput,
+    'source_image' | 'source_mask' | 'source_processing'
+  >
   filterNsfw?: boolean
   sort?: string
 }) {

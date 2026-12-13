@@ -12,7 +12,7 @@ import { modelStore } from 'app/_store/modelStore'
 import TooltipComponent from 'app/_components/TooltipComponent'
 import NiceModal from '@ebay/nice-modal-react'
 import ShowSettingsDropDown from './ShowSettingsDropdown'
-import { useInput } from 'app/_modules/InputProvider/context'
+import { useInputOptions } from 'app/_modules/InputProvider/context'
 import styles from './component.module.css'
 import OptionsRow from 'app/_modules/AdvancedOptionsPanelV2/OptionsRow'
 import OptionsRowLabel from 'app/_modules/AdvancedOptionsPanelV2/OptionsRowLabel'
@@ -26,7 +26,7 @@ const SelectModel = ({
   disabled = false,
   hideOptions = false
 }: SelectModelProps) => {
-  const { input, setInput } = useInput()
+  const { input, setInput } = useInputOptions()
   const [modelsOptions] = useAvailableModels({ input })
 
   const { modelDetails } = useStore(modelStore)

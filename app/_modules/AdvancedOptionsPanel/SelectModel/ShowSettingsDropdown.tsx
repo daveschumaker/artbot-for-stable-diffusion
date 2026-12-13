@@ -4,7 +4,7 @@ import DropdownOptions from 'app/_modules/DropdownOptions'
 import Checkbox from 'app/_components/Checkbox'
 import AppSettings from 'app/_data-models/AppSettings'
 import { useEffect, useState } from 'react'
-import { useInput } from 'app/_modules/InputProvider/context'
+import { useInputOptions } from 'app/_modules/InputProvider/context'
 
 interface Props {
   setShowSettingsDropdown: (bool: boolean) => any
@@ -17,7 +17,7 @@ export default function ShowSettingsDropDown({
   setShowSettingsDropdown,
   showMultiModel
 }: Props) {
-  const { input, setInput } = useInput()
+  const { input, setInput } = useInputOptions()
 
   const [favoriteModelsCount, setFavoriteModelsCount] = useState(0)
   const [autoKeyword, setAutoKeyword] = useState(false)

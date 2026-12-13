@@ -9,7 +9,7 @@ import { AiHordeEmbedding } from '_types/artbot'
 import { InjectTi } from '_types/horde'
 import { useModal } from '@ebay/nice-modal-react'
 import AwesomeModalWrapper from 'app/_modules/AwesomeModal'
-import { useInput } from 'app/_modules/InputProvider/context'
+import { useInputOptions } from 'app/_modules/InputProvider/context'
 import styles from './component.module.css'
 
 // Search / display TI / Textual Inversion Embeddings from Civitai
@@ -27,7 +27,7 @@ const EmbeddingRecentsModal = dynamic(() => import('./EmbeddingRecentsModal'), {
 })
 
 export default function EmbeddingsSelect() {
-  const { input, setInput } = useInput()
+  const { input, setInput } = useInputOptions()
   const embeddingsModal = useModal(AwesomeModalWrapper)
 
   const handleAddEmbedding = (tiDetails: AiHordeEmbedding) => {

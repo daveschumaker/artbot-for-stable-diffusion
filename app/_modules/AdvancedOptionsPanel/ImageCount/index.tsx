@@ -2,7 +2,7 @@ import FlexRow from 'app/_components/FlexRow'
 import NumberInput from 'app/_components/NumberInput'
 import { MAX_IMAGES_PER_JOB } from '_constants'
 import { useCallback, useState } from 'react'
-import { useInput } from 'app/_modules/InputProvider/context'
+import { useInputOptions } from 'app/_modules/InputProvider/context'
 import Slider from 'app/_components/Slider'
 import styles from './imageCount.module.css'
 import { useWindowSize } from 'app/_hooks/useWindowSize'
@@ -11,7 +11,7 @@ import OptionsRowLabel from 'app/_modules/AdvancedOptionsPanelV2/OptionsRowLabel
 
 export default function ImageCount() {
   const { width } = useWindowSize()
-  const { input, setInput } = useInput()
+  const { input, setInput } = useInputOptions()
   const [step, setStep] = useState(1)
 
   const handleChangeStep = useCallback(() => {

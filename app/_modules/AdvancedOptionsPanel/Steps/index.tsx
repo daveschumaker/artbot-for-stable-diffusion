@@ -10,7 +10,7 @@ import { maxSteps } from 'app/_utils/validationUtils'
 import { useStore } from 'statery'
 import { userInfoStore } from 'app/_store/userStore'
 import NumberInput from 'app/_components/NumberInput'
-import { useInput } from 'app/_modules/InputProvider/context'
+import { useInputOptions } from 'app/_modules/InputProvider/context'
 import styles from './steps.module.css'
 import Slider from 'app/_components/Slider'
 import OptionsRow from 'app/_modules/AdvancedOptionsPanelV2/OptionsRow'
@@ -20,7 +20,7 @@ interface StepsOptions {
 }
 
 export default function Steps({ hideOptions = false }: StepsOptions) {
-  const { input, setInput } = useInput()
+  const { input, setInput } = useInputOptions()
 
   const userState = useStore(userInfoStore)
   const { loggedIn } = userState

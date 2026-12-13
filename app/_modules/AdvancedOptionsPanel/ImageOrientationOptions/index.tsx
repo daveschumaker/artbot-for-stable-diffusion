@@ -25,7 +25,7 @@ import { useBaselineDetails } from './hooks/useBaselineDetails'
 import { useAspectRatio } from './hooks/useAspectRatio'
 import { MIN_IMAGE_WIDTH } from '_constants'
 import AspectRatioToggler from './AspectRatioToggler'
-import { useInput } from 'app/_modules/InputProvider/context'
+import { useInputOptions } from 'app/_modules/InputProvider/context'
 import styles from './imageOrientation.module.css'
 import OptionsRow from 'app/_modules/AdvancedOptionsPanelV2/OptionsRow'
 import OptionsRowLabel from 'app/_modules/AdvancedOptionsPanelV2/OptionsRowLabel'
@@ -34,7 +34,7 @@ const MAX_WIDTH = 1024
 const STEP_LENGTH = 64
 
 const ImageOrientationOptions = () => {
-  const { input, setInput } = useInput()
+  const { input, setInput } = useInputOptions()
 
   const { imageMinSize, imageMaxSize } = useImageConstraints()
   const { baseline, baselineLoaded, setBaselineLoaded } = useBaselineDetails(
