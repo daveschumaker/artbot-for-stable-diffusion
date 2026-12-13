@@ -1,7 +1,7 @@
 import Checkbox from 'app/_components/Checkbox'
 import TooltipComponent from 'app/_components/TooltipComponent'
 import { useCallback } from 'react'
-import { useInput } from 'app/_modules/InputProvider/context'
+import { useInputOptions } from 'app/_modules/InputProvider/context'
 import FlexCol from 'app/_components/FlexCol'
 import Upscalers from 'app/_data-models/Upscalers'
 import styles from './component.module.css'
@@ -9,7 +9,7 @@ import styles from './component.module.css'
 const UPSCALERS = Upscalers.upscalers
 
 const UpscalerOptions = () => {
-  const { input, setInput } = useInput()
+  const { input, setInput } = useInputOptions()
 
   const getPostProcessing = useCallback(
     (value: string) => {

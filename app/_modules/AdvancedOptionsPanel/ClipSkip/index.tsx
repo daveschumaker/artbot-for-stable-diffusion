@@ -6,7 +6,7 @@ import DropdownOptions from 'app/_modules/DropdownOptions'
 import Checkbox from 'app/_components/Checkbox'
 import Input from 'app/_components/Input'
 import TooltipComponent from 'app/_components/TooltipComponent'
-import { useInput } from 'app/_modules/InputProvider/context'
+import { useInputOptions } from 'app/_modules/InputProvider/context'
 import styles from './clipskip.module.css'
 import NumberInput from 'app/_components/NumberInput'
 import Slider from 'app/_components/Slider'
@@ -18,7 +18,7 @@ interface ClipSkipOptions {
 }
 
 export default function ClipSkip({ hideOptions = false }: ClipSkipOptions) {
-  const { input, setInput } = useInput()
+  const { input, setInput } = useInputOptions()
   const [showDropdown, setShowDropdown] = useState(false)
 
   return (

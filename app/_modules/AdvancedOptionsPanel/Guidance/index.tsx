@@ -6,7 +6,7 @@ import DropdownOptions from 'app/_modules/DropdownOptions'
 import Checkbox from 'app/_components/Checkbox'
 import Input from 'app/_components/Input'
 import TooltipComponent from 'app/_components/TooltipComponent'
-import { useInput } from 'app/_modules/InputProvider/context'
+import { useInputOptions } from 'app/_modules/InputProvider/context'
 import styles from './guidance.module.css'
 import NumberInput from 'app/_components/NumberInput'
 import Slider from 'app/_components/Slider'
@@ -20,7 +20,7 @@ interface GuidanceProps {
 const STEP = 0.5
 
 export default function Guidance({ hideOptions = false }: GuidanceProps) {
-  const { input, setInput } = useInput()
+  const { input, setInput } = useInputOptions()
   const [showDropdown, setShowDropdown] = useState(false)
 
   return (

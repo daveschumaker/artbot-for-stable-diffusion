@@ -3,11 +3,11 @@ import NumericInputSlider from '../NumericInputSlider'
 import TooltipComponent from 'app/_components/TooltipComponent'
 import Checkbox from 'app/_components/Checkbox'
 import FlexCol from 'app/_components/FlexCol'
-import { useInput } from 'app/_modules/InputProvider/context'
+import { useInputOptions } from 'app/_modules/InputProvider/context'
 import styles from './component.module.css'
 
 const PostProcessors = () => {
-  const { input, setInput } = useInput()
+  const { input, setInput } = useInputOptions()
 
   const getPostProcessing = useCallback(
     (value: string) => {

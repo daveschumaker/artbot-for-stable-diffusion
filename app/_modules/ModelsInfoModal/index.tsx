@@ -23,7 +23,11 @@ import Modal from '../Modal'
 import DefaultPromptInput from 'app/_data-models/DefaultPromptInput'
 
 // Note: Cannot get input from context here due to using React nice modal provider.
-const ModelsInfoModal = ({ input }: { input: DefaultPromptInput }) => {
+const ModelsInfoModal = ({
+  input
+}: {
+  input: Pick<DefaultPromptInput, 'models'>
+}) => {
   const modal = useModal()
 
   const [showFilterDropdown, setShowFilterDropdown] = useState(false)

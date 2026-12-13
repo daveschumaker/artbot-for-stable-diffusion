@@ -6,11 +6,11 @@ import ReplacementFilterToggle from '../ReplacementFilterToggle'
 import Panel from 'app/_components/Panel'
 import InputSwitchV2 from '../InputSwitchV2'
 import SlowWorkers from '../SlowWorkers'
-import { useInput } from 'app/_modules/InputProvider/context'
+import { useInputOptions } from 'app/_modules/InputProvider/context'
 import styles from './component.module.css'
 
 export default function MiscOptions() {
-  const { input, setInput } = useInput()
+  const { input, setInput } = useInputOptions()
 
   return (
     <div>

@@ -8,7 +8,7 @@ import Samplers from 'app/_data-models/Samplers'
 import { useState } from 'react'
 import { SourceProcessing } from '_types/horde'
 import { Value } from '_types'
-import { useInput } from 'app/_modules/InputProvider/context'
+import { useInputOptions } from 'app/_modules/InputProvider/context'
 import DefaultPromptInput from 'app/_data-models/DefaultPromptInput'
 import styles from './selectSampler.module.css'
 import OptionsRow from 'app/_modules/AdvancedOptionsPanelV2/OptionsRow'
@@ -26,7 +26,7 @@ interface SelectSamplerProps {
 export default function SelectSampler({
   hideOptions = false
 }: SelectSamplerProps) {
-  const { input, setInput } = useInput()
+  const { input, setInput } = useInputOptions()
   const [showDropdown, setShowDropdown] = useState(false)
 
   const multiSamplerOptions = input?.multiSamplers.map((value) => {

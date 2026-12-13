@@ -7,13 +7,13 @@ import { useEffect, useState } from 'react'
 import DropdownOptions from 'app/_modules/DropdownOptions'
 import Checkbox from 'app/_components/Checkbox'
 import TooltipComponent from 'app/_components/TooltipComponent'
-import { useInput } from 'app/_modules/InputProvider/context'
+import { useInputOptions } from 'app/_modules/InputProvider/context'
 import styles from './controlNetOptions.module.css'
 import OptionsRow from 'app/_modules/AdvancedOptionsPanelV2/OptionsRow'
 import OptionsRowLabel from 'app/_modules/AdvancedOptionsPanelV2/OptionsRowLabel'
 
 const ControlNetOptions = () => {
-  const { input, setInput } = useInput()
+  const { input, setInput } = useInputOptions()
   const [showDropdown, setShowDropdown] = useState(false)
   const [controlType, setControlType] = useState({ value: '', label: 'none' })
 

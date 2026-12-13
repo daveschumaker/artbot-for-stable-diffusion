@@ -1,14 +1,11 @@
 import dynamic from 'next/dynamic'
+import { memo } from 'react'
 import ImageCount from '../AdvancedOptionsPanel/ImageCount'
 import styles from './advancedOptionsPanel.module.css'
 
 const ModelOptions = dynamic(() => import('./ModelOptions'))
 
-export default function AdvancedOptionsPanelV2({
-  showOptions
-}: {
-  showOptions: boolean
-}) {
+function AdvancedOptionsPanelV2({ showOptions }: { showOptions: boolean }) {
   return (
     <div className={styles.AdvancedOptionsPanel}>
       <ImageCount />
@@ -16,3 +13,5 @@ export default function AdvancedOptionsPanelV2({
     </div>
   )
 }
+
+export default memo(AdvancedOptionsPanelV2)
