@@ -100,6 +100,37 @@ test('pagination visits every image once and preserves a partial last page on re
   ).toBe(175)
 })
 
+test('a filtered reload reads one page of images from the saved index', async ({
+  page
+}) => {
+  const favorites = newest.filter((row) => row.favorited)
+  await filter(page, 'Show favorited')
+  await expectRows(page, favorites.slice(0, 50))
+  // Count reads from the application DB before the gallery mounts.
+  await page.addInitScript(() => {
+    const reads = { rows: 0, scans: 0 }
+    ;(window as any).galleryReads = reads
+    for (const proto of [IDBObjectStore.prototype, IDBIndex.prototype]) {
+      for (const name of ['get', 'getAll', 'openCursor']) {
+        const original = (proto as any)[name]
+        ;(proto as any)[name] = function (...args: unknown[]) {
+          if ((this.objectStore ?? this).name === 'completed') {
+            if (name === 'get') reads.rows++
+            else reads.scans++
+          }
+          return original.apply(this, args)
+        }
+      }
+    }
+  })
+  await page.reload()
+  await expectRows(page, favorites.slice(0, 50))
+  expect(await page.evaluate(() => (window as any).galleryReads)).toEqual({
+    rows: 50,
+    scans: 0
+  })
+})
+
 test('a filtered gallery follows additions, favorites and deletions in another tab', async ({
   page,
   context

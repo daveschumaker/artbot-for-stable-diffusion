@@ -1,8 +1,9 @@
 import Dexie, { cmp, type ObservabilitySet, RangeSet } from 'dexie'
 import { SourceProcessing } from 'app/_utils/promptUtils'
 import { db, type MySubClassedDexie } from './dexie'
+import { openGallerySnapshot, saveGallerySnapshot } from './gallerySnapshot'
 
-// Never keep prompts, masks, thumbnails or originals in the session index.
+// Never keep prompts, masks, thumbnails or originals in either index.
 function metadata(row: {
   id: number
   timestamp: number
@@ -31,7 +32,7 @@ function metadata(row: {
   }
 }
 
-type Metadata = ReturnType<typeof metadata>
+export type Metadata = ReturnType<typeof metadata>
 
 function matches(entry: Metadata, filter: string, model: string) {
   switch (filter) {
@@ -91,13 +92,27 @@ class GalleryIndex {
     library.on('close', close)
   }
 
-  private async update() {
-    const table = this.library.completed
-    const changed = Array.from(this.dirty)
-    this.dirty.clear()
-    if (this.rebuild) {
-      this.rebuild = false
+  private async readChanges(changed: number[]) {
+    for (let i = 0; i < changed.length; i += chunkSize) {
+      const ids = changed.slice(i, i + chunkSize)
+      const rows = await this.library.completed.bulkGet(ids)
+      for (const id of ids) this.entries.delete(id)
+      for (const row of rows) {
+        if (row) this.entries.set(row.id, metadata(row))
+      }
+    }
+  }
+
+  private async load() {
+    const snapshot = await openGallerySnapshot(this.library)
+    this.entries.clear()
+    if (snapshot?.entries) {
+      for (const entry of snapshot.entries) this.entries.set(entry.id, entry)
+      await this.readChanges(snapshot.dirty)
+    }
+    if (!snapshot?.entries || this.entries.size !== snapshot.count) {
       this.entries.clear()
+      const table = this.library.completed
       let last: number | undefined
       while (!this.rebuild) {
         const chunk =
@@ -107,16 +122,25 @@ class GalleryIndex {
         if (rows.length < chunkSize) break
         last = rows[rows.length - 1].id
       }
-    } else {
-      for (let i = 0; i < changed.length; i += chunkSize) {
-        const ids = changed.slice(i, i + chunkSize)
-        const rows = await table.bulkGet(ids)
-        for (const id of ids) this.entries.delete(id)
-        for (const row of rows) {
-          if (row) this.entries.set(row.id, metadata(row))
-        }
-      }
     }
+    if (snapshot?.token && !this.rebuild) {
+      await saveGallerySnapshot(
+        snapshot.token,
+        Array.from(this.entries.values())
+      )
+    }
+  }
+
+  private async update() {
+    const changed = Array.from(this.dirty)
+    this.dirty.clear()
+    if (this.rebuild) {
+      this.rebuild = false
+      await this.load()
+    } else {
+      await this.readChanges(changed)
+    }
+
     // Match IndexedDB's timestamp index without another full key read on
     // every favorite change. Records without an indexable key are omitted.
     this.ordered = Array.from(this.entries.values())
