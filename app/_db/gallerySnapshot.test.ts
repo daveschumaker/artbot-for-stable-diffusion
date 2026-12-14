@@ -17,12 +17,17 @@ const query = {
 function openPage() {
   jest.resetModules()
   const { db } = require('./dexie') as typeof import('./dexie')
-  const { filteredGalleryPage } =
+  const { filteredGalleryPage, prepareGalleryFilters } =
     require('./galleryIndex') as typeof import('./galleryIndex')
   connections.push(db)
   const read = jest.fn((row) => row)
   db.completed.hook('reading', read)
-  return { db, read, favorites: () => filteredGalleryPage(query) }
+  return {
+    db,
+    read,
+    prepare: prepareGalleryFilters,
+    favorites: () => filteredGalleryPage(query)
+  }
 }
 
 async function populate() {
@@ -63,6 +68,37 @@ it('loads only the requested records after a reload and never caches media', asy
   const snapshot = await cache.table('snapshots').get(0)
   expect(snapshot.entries).toHaveLength(70)
   expect(JSON.stringify(snapshot)).not.toContain('private-')
+})
+
+it('leaves an unindexed library untouched when the menu opens', async () => {
+  const page = openPage()
+  await page.db.completed.add({ jobId: 'new', timestamp: 1, favorited: true })
+  await page.prepare(1)
+  expect(page.read).not.toHaveBeenCalled()
+  expect(localStorage.getItem('ArtBotGalleryIndex:v1')).toBeNull()
+  expect(await Dexie.exists('ArtBotGalleryCache')).toBe(false)
+  expect((await page.favorites()).totalImages).toBe(1)
+})
+
+it('shares the prepared index with an immediate click and reuses the Show All count', async () => {
+  await populate()
+  const page = openPage()
+  const countSource = jest.spyOn(page.db.completed, 'toCollection')
+  const [, result] = await Promise.all([page.prepare(70), page.favorites()])
+  expect(result.totalImages).toBe(35)
+  expect(page.read).toHaveBeenCalledTimes(2)
+  expect(countSource).not.toHaveBeenCalled()
+})
+
+it('rejects prepared results after an edit with no change in library size', async () => {
+  const writer = await populate()
+  const page = openPage()
+  await page.prepare(70)
+  await writer.db.completed.update(69, { favorited: false })
+  const result = await page.favorites()
+  expect(result.totalImages).toBe(34)
+  expect(result.images[0].id).toBe(67)
+  expect(page.read.mock.calls.length).toBeLessThanOrEqual(3)
 })
 
 it('replays edits made without a gallery, then reuses the refreshed snapshot', async () => {
