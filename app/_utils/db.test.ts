@@ -30,6 +30,7 @@ import {
   fetchCompletedJobs,
   fetchCompletedJobsById,
   fetchFirstCompletedJob,
+  fetchGalleryPage,
   fetchRelatedImages,
   filterCompletedByModel,
   filterCompletedJobs,
@@ -264,10 +265,47 @@ describe('gallery filters', () => {
     expect(jobIds(rows)).toEqual(expected)
   })
 
-  it('lists upscaled images', async () => {
-    expect(
-      jobIds(await filterCompletedJobs({ filterType: 'upscaled' }))
-    ).toEqual(['b'])
+  it('counts and pages matches in timestamp order, including legacy masks', async () => {
+    await db.completed.add({
+      jobId: 'legacy',
+      timestamp: 500,
+      source_mask: 'mask'
+    })
+    const page = { offset: 0, limit: 1, sort: 'new', model: '' }
+    const filterType = 'inpainting'
+    const first = await fetchGalleryPage({ ...page, filterType })
+    expect(first.totalImages).toBe(2)
+    expect(jobIds(first.images)).toEqual(['legacy'])
+    const next = await fetchGalleryPage({ ...page, filterType, offset: 1 })
+    expect(next.totalImages).toBe(2)
+    expect(jobIds(next.images)).toEqual(['c'])
+    expect(await countFilterCompleted({ filterType })).toBe(2)
+  })
+
+  it.each([
+    ['all', 4, 'b'],
+    ['favorited', 2, 'c'],
+    ['model', 2, 'c'],
+    ['upscaled', 1, undefined]
+  ] as const)(
+    'returns the total even beyond the last %s page',
+    async (filterType, total, second) => {
+      const page = await fetchGalleryPage({
+        offset: 1,
+        limit: 1,
+        model: 'Deliberate',
+        sort: 'old',
+        filterType
+      })
+      expect(page.totalImages).toBe(total)
+      expect(jobIds(page.images)).toEqual(second ? [second] : [])
+    }
+  )
+
+  it('counts only upscaled images for the upscaled filter', async () => {
+    const filterType = 'upscaled'
+    expect(await countFilterCompleted({ filterType })).toBe(1)
+    expect(jobIds(await filterCompletedJobs({ filterType }))).toEqual(['b'])
   })
 
   it.each([

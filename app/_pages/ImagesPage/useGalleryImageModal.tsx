@@ -1,100 +1,66 @@
-import { useCallback, useEffect, useState } from 'react'
-import { useModal } from '@ebay/nice-modal-react'
-import ImageModal from 'app/_modules/ImageModal'
+import { useEffect, useState } from 'react'
+import NiceModal from '@ebay/nice-modal-react'
+import type CreateImageRequest from 'app/_data-models/CreateImageRequest'
+import { showErrorToast } from 'app/_utils/notificationUtils'
 import {
   setImageDetailsModalOpen,
   updateAdEventTimestamp
 } from 'app/_store/appStore'
 
-const useGalleryImageModal = ({ fetchImages }: { fetchImages: any }) => {
-  const imagePreviewModal = useModal(ImageModal)
-  const [imageIdx, setImageIdx] = useState(0)
-  const [imagesList, setImagesList] = useState<any[]>([])
-  const [imageDetails, setImageDetails] = useState(null)
+type Selection = { images: CreateImageRequest[]; jobId: string }
 
-  const handleClose = useCallback(async () => {
-    await fetchImages()
-    updateAdEventTimestamp()
-    setImageIdx(0)
-    setImagesList([])
-    setImageDetails(null)
-    setImageDetailsModalOpen(false)
-  }, [fetchImages])
-
-  const handleLoadNext = useCallback(() => {
-    if (imagesList.length === 0) {
-      return
-    }
-
-    let newIdx = imageIdx + 1
-    if (newIdx > imagesList.length - 1) {
-      return
-    }
-
-    setImageIdx(newIdx)
-    setImageDetails(imagesList[newIdx])
-  }, [imageIdx, imagesList])
-
-  const handleLoadPrev = useCallback(() => {
-    if (imagesList.length === 0) {
-      return
-    }
-
-    let newIdx = imageIdx - 1
-    if (newIdx < 0) {
-      return
-    }
-
-    setImageIdx(newIdx)
-    setImageDetails(imagesList[newIdx])
-  }, [imageIdx, imagesList])
-
-  const showImageModal = ({
-    images,
-    jobId
-  }: {
-    images: any[]
-    jobId: string
-  }) => {
-    if (!Array.isArray(images) || images.length === 0) return
-    setImagesList(images)
-
-    images.forEach((item: any, i: number) => {
-      if (item.jobId === jobId) {
-        setImageIdx(i)
-        setImageDetails(item)
-      }
-    })
-  }
-
-  const loadModal = useCallback(() => {
-    if (!imageDetails) return
-
-    imagePreviewModal.show({
-      handleClose,
-      handleLoadNext,
-      handleLoadPrev,
-      imageDetails
-    })
-
-    setImageDetailsModalOpen(true)
-  }, [
-    handleClose,
-    handleLoadNext,
-    handleLoadPrev,
-    imageDetails,
-    imagePreviewModal
-  ])
+export default function useGalleryImageModal(refresh: () => void) {
+  const [selection, select] = useState<Selection | null>(null)
 
   useEffect(() => {
-    if (!imageDetails) return
-    loadModal()
+    if (!selection) return
+    const { images, jobId } = selection
+    const index = images.findIndex((image) => image.jobId === jobId)
+    if (index < 0) return
 
-    // DO NOT ADD "loadModal()" to this dep array. Otherwise we get a render loop.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [imageDetails])
+    let active = true
+    let remove: (() => void) | undefined
+    setImageDetailsModalOpen(true)
 
-  return [showImageModal]
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') select(null)
+    }
+    window.addEventListener('keydown', cancel)
+
+    import('app/_modules/ImageModal')
+      .then(({ default: ImageModal }) => {
+        // Another tile, Escape or navigation can supersede a slow download.
+        if (!active) return
+        window.removeEventListener('keydown', cancel)
+        remove = () => NiceModal.remove(ImageModal)
+        function show(i: number) {
+          if (!active || !images[i]) return
+          NiceModal.show(ImageModal, {
+            imageDetails: images[i],
+            handleLoadNext: () => show(i + 1),
+            handleLoadPrev: () => show(i - 1),
+            handleClose: () => {
+              select(null)
+              updateAdEventTimestamp()
+              refresh()
+            }
+          })
+        }
+        show(index)
+      })
+      .catch(() => {
+        if (!active) return
+        select(null)
+        showErrorToast({ message: 'Unable to open this image. Try again.' })
+      })
+
+    return () => {
+      active = false
+      window.removeEventListener('keydown', cancel)
+      remove?.()
+      setImageDetailsModalOpen(false)
+    }
+  }, [selection, refresh])
+
+  return select
 }
-
-export default useGalleryImageModal

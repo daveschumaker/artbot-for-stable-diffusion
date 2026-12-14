@@ -248,152 +248,95 @@ const isText2Img = (entry: any) =>
   (!entry.source_processing ||
     entry.source_processing === SourceProcessing.Prompt)
 
+function matchesGalleryFilter(entry: any, filterType: string, model: string) {
+  switch (filterType) {
+    case 'model':
+      return Boolean(
+        entry.models?.includes(model) || entry.model?.includes(model)
+      )
+    case 'favorited':
+      return entry.favorited === true
+    case 'unfavorited':
+      return entry.favorited !== true
+    case 'text2img':
+      return isText2Img(entry)
+    case 'img2img':
+      return Boolean(
+        entry.img2img || entry.source_processing === SourceProcessing.Img2Img
+      )
+    case 'inpainting':
+      return Boolean(
+        entry.source_processing === SourceProcessing.InPainting ||
+          entry.source_mask
+      )
+    case 'upscaled':
+      return entry.upscaled === true
+    default:
+      return true
+  }
+}
+
 export const countFilterCompleted = async ({
   filterType = 'favorited',
   model = ''
-} = {}) => {
-  const filterFunc = (entry: any) => {
-    if (filterType === 'model') {
-      if (entry?.models && entry?.models?.indexOf(model) >= 0) {
-        return true
-      }
-
-      if (entry?.model && entry?.model?.indexOf(model) >= 0) {
-        return true
-      }
-
-      return false
-    }
-
-    if (filterType === 'favorited') {
-      return entry.favorited === true
-    }
-
-    if (filterType === 'unfavorited') {
-      return entry.favorited !== true
-    }
-
-    if (filterType === 'text2img') {
-      return isText2Img(entry)
-    }
-
-    if (filterType === 'img2img') {
-      return (
-        entry.img2img || entry.source_processing === SourceProcessing.Img2Img
-      )
-    }
-
-    if (filterType === 'inpainting') {
-      return entry.source_processing === SourceProcessing.InPainting
-    }
-
-    return true
-  }
-
-  return await db?.completed
-    ?.orderBy('timestamp')
-    .filter(function (entry: any) {
-      return filterFunc(entry)
-    })
+} = {}) =>
+  db.completed
+    .orderBy('timestamp')
+    .filter((entry: any) => matchesGalleryFilter(entry, filterType, model))
     .count()
-}
 
-export const filterCompletedByModel = async (model: string) => {
-  return await db?.completed
-    ?.orderBy('timestamp')
-    .filter(function (entry: any) {
-      if (entry?.models && entry?.models?.indexOf(model) >= 0) {
-        return true
-      }
-
-      if (entry?.model && entry?.model?.indexOf(model) >= 0) {
-        return true
-      }
-
-      return false
-    })
-    .count()
-}
+export const filterCompletedByModel = (model: string) =>
+  countFilterCompleted({ filterType: 'model', model })
 
 export const filterCompletedJobs = async ({
   limit = 100,
   offset = 0,
   sort = 'new',
   filterType = 'favorited',
-  model = '',
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars, no-unused-vars
-  callback = (index: any) => {}
+  model = ''
 } = {}) => {
-  let imageIndex = 1
+  const rows = db.completed.orderBy('timestamp')
+  if (sort !== 'old') rows.reverse()
+  return rows
+    .filter((entry: any) => matchesGalleryFilter(entry, filterType, model))
+    .offset(offset)
+    .limit(limit)
+    .toArray()
+}
 
-  const filterFunc = (entry: any) => {
-    callback(imageIndex)
-    imageIndex++
-
-    if (filterType === 'model') {
-      if (entry.models && entry?.models?.indexOf(model) >= 0) {
-        return true
-      }
-
-      if (entry.model && entry?.model?.indexOf(model) >= 0) {
-        return true
-      }
-
-      return false
-    }
-
-    if (filterType === 'favorited') {
-      return entry.favorited === true
-    }
-
-    if (filterType === 'unfavorited') {
-      return entry.favorited !== true
-    }
-
-    if (filterType === 'text2img') {
-      return isText2Img(entry)
-    }
-
-    if (filterType === 'img2img') {
-      return (
-        entry.img2img || entry.source_processing === SourceProcessing.Img2Img
-      )
-    }
-
-    if (filterType === 'inpainting') {
-      return (
-        entry.source_processing === SourceProcessing.InPainting ||
-        entry.source_mask
-      )
-    }
-
-    if (filterType === 'upscaled') {
-      return entry.upscaled === true
-    }
-
-    return true
+// Filtered totals require a scan. Keep just the requested page during that
+// same pass instead of reading the image data again to calculate the count.
+export async function fetchGalleryPage({
+  limit,
+  offset,
+  sort,
+  filterType,
+  model
+}: {
+  limit: number
+  offset: number
+  sort: string
+  filterType: string
+  model: string
+}) {
+  if (filterType === 'all') {
+    const [images, totalImages] = await Promise.all([
+      fetchCompletedJobs({ limit, offset, sort }),
+      imageCount()
+    ])
+    return { images, totalImages }
   }
 
-  if (sort === 'old') {
-    return await db?.completed
-      ?.orderBy('timestamp')
-      .filter(function (entry: any) {
-        return filterFunc(entry)
-      })
-      .offset(offset)
-      .limit(limit)
-      .toArray()
-  } else {
-    return await db?.completed
-      ?.orderBy('timestamp')
-      .filter(function (entry: any) {
-        return filterFunc(entry)
-      })
-      .reverse()
-      .offset(offset)
-      .limit(limit)
-      .toArray()
-  }
+  const images: CreateImageRequest[] = []
+  let totalImages = 0
+  const rows = db.completed.orderBy('timestamp')
+  if (sort !== 'old') rows.reverse()
+  await rows.each((entry: CreateImageRequest) => {
+    if (!matchesGalleryFilter(entry, filterType, model)) return
+    if (totalImages >= offset && images.length < limit) images.push(entry)
+    totalImages++
+  })
+  return { images, totalImages }
 }
 
 export const fetchCompletedJobs = async ({

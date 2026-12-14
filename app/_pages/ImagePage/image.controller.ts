@@ -1,25 +1,11 @@
-import memoize from 'memoizee'
 import { fetchRelatedImages } from 'app/_utils/db'
+import type CreateImageRequest from 'app/_data-models/CreateImageRequest'
 
-const _relatedImages = async (parentJobId: string) => {
-  if (!parentJobId) {
-    return []
-  }
-
-  const foundImages = await fetchRelatedImages(parentJobId, 100)
-  const sortedImages = foundImages.sort((a: any = {}, b: any = {}) => {
-    if (a.id < b.id) {
-      return 1
-    }
-
-    if (a.id > b.id) {
-      return -1
-    }
-
-    return 0
-  })
-
-  return sortedImages
+export async function getRelatedImages(parentJobId: string) {
+  if (!parentJobId) return []
+  const images: CreateImageRequest[] = await fetchRelatedImages(
+    parentJobId,
+    100
+  )
+  return images.sort((a, b) => Number(b.id) - Number(a.id))
 }
-
-export const getRelatedImages = memoize(_relatedImages, { maxAge: 10000 })

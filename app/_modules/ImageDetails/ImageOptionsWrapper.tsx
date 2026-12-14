@@ -24,7 +24,6 @@ import { useRouter } from 'next/navigation'
 import { isiOS, uuidv4 } from 'app/_utils/appUtils'
 import { SourceProcessing } from 'app/_utils/promptUtils'
 import { deletePendingJob } from 'app/_controllers/pendingJobsCache'
-import { getRelatedImages } from 'app/_pages/ImagePage/image.controller'
 import { useModal } from '@ebay/nice-modal-react'
 import { showErrorToast, showSuccessToast } from 'app/_utils/notificationUtils'
 import CreateImageRequest from 'app/_data-models/CreateImageRequest'
@@ -76,16 +75,24 @@ const ImageOptionsWrapper = ({
   const [hasRelatedImages, setHasRelatedImages] = useState(false)
   const [tileSize, setTileSize] = useState('128px')
 
-  const fetchParentJobDetails = useCallback(async () => {
-    // Standalone and legacy images have no parent key to query in IndexedDB.
-    if (!imageDetails.parentJobId) {
-      setHasParentJob(false)
-      return
+  useEffect(() => {
+    let active = true
+    setHasParentJob(false)
+    setHasRelatedImages(false)
+    if (!imageDetails.parentJobId) return
+
+    // The first record already tells us whether the group exists. Only the
+    // full image page needs the rest of the related images.
+    getParentJobDetails(imageDetails.parentJobId).then((details) => {
+      if (!active) return
+      setHasRelatedImages(Boolean(details.jobId))
+      setHasParentJob(
+        Boolean(details.jobId && details.jobId !== imageDetails.jobId)
+      )
+    })
+    return () => {
+      active = false
     }
-    const details = await getParentJobDetails(imageDetails.parentJobId)
-    setHasParentJob(
-      Boolean(details.jobId && details.jobId !== imageDetails.jobId)
-    )
   }, [imageDetails.jobId, imageDetails.parentJobId])
 
   const handleCopyPromptClick = async () => {
@@ -183,18 +190,6 @@ const ImageOptionsWrapper = ({
     setFavorited(details.favorited)
   }, [imageDetails.jobId])
 
-  const fetchRelatedImages = useCallback(async () => {
-    const result = await getRelatedImages(imageDetails.parentJobId as string)
-
-    if (result && result.length > 0) {
-      setHasRelatedImages(true)
-    }
-  }, [imageDetails.parentJobId])
-
-  useEffect(() => {
-    fetchRelatedImages()
-  }, [fetchRelatedImages, imageDetails.parentJobId])
-
   useEffect(() => {
     checkFavorite()
   }, [checkFavorite, imageDetails.jobId])
@@ -252,10 +247,6 @@ const ImageOptionsWrapper = ({
     setShowTiles,
     showTiles
   ])
-
-  useEffect(() => {
-    fetchParentJobDetails()
-  }, [fetchParentJobDetails, imageDetails.parentJobId])
 
   const hasSource = imageDetails.source_image
 

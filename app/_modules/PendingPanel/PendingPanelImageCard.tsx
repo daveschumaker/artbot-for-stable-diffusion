@@ -38,7 +38,7 @@ import SpinnerV2 from 'app/_components/Spinner'
 import React, { useState } from 'react'
 import { usePendingCardPreview } from './usePendingCardPreview'
 import FlexRow from 'app/_components/FlexRow'
-import { inferMimeTypeFromBase64 } from 'app/_utils/imageData'
+import { previewSource } from 'app/_utils/imageData'
 
 const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
   const [favorited, setFavorited] = useState(imageJob.favorited)
@@ -76,11 +76,7 @@ const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
   }
 
   const preview = usePendingCardPreview(imageJob)
-  const imageSrc = !preview
-    ? placeholderImage.src
-    : preview.startsWith('data:image/')
-      ? preview
-      : `data:${inferMimeTypeFromBase64(preview)};base64,${preview}`
+  const imageSrc = preview ? previewSource(preview) : placeholderImage.src
 
   return (
     <div className={styles.PendingJobCard} key={imageJob.jobId}>

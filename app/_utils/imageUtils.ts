@@ -166,20 +166,6 @@ export const createNewImage = async (imageParams: CreateImageJob) => {
   }
 }
 
-export const base64toBlobUrl = async (base64Data: string) => {
-  const contentType = inferMimeTypeFromBase64(base64Data)
-  const base64 = `data:${contentType};base64,${base64Data}`
-
-  try {
-    const response = await fetch(base64)
-    const blob = await response.blob()
-    return URL.createObjectURL(blob)
-  } catch (error) {
-    console.error('Error converting base64 to Blob URL:', error)
-    return null
-  }
-}
-
 // Resolves to null if the data can't be read as an image.
 export const base64toBlob = async (
   base64Data: string
