@@ -608,7 +608,7 @@ const CreatePage = ({ className }: { className: string }) => {
           </FlexRow>
         </div>
 
-        <AdvancedOptionsPanelV2 showOptions={showOptions} />
+        <AdvancedOptionsPanelV2 />
 
         {showOptions && (
           <>

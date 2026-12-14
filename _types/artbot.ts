@@ -126,6 +126,8 @@ export interface SavedLora {
 }
 
 export interface SelectComponentProps {
+  autoFocus?: boolean
+  defaultMenuIsOpen?: boolean
   className?: string
   isDisabled?: boolean
   isMulti?: boolean
@@ -136,7 +138,7 @@ export interface SelectComponentProps {
   onChange: any
   options: Array<any>
   styles?: any
-  value?: Value
+  value?: Value | Value[]
   width?: string
 }
 

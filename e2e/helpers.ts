@@ -201,12 +201,6 @@ export const expectNoCrash = (page: Page) =>
 
 // The default model is SDXL, which needs 1024px images and can't use ControlNet.
 export const chooseStandardModel = async (page: Page) => {
-  await page
-    .locator('div[class*="-control"]', { hasText: MODEL })
-    .first()
-    .click()
-  await page
-    .locator('div[class*="-option"]', { hasText: /^Deliberate \(/ })
-    .first()
-    .click()
+  await page.getByRole('button', { name: 'Image model', exact: true }).click()
+  await page.getByRole('option', { name: /^Deliberate \(/ }).click()
 }

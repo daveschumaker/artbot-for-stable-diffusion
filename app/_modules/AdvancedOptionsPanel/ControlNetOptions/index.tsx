@@ -1,9 +1,9 @@
-import Select from 'app/_components/Select'
+import { OptionSelect } from 'app/_modules/AdvancedOptionsPanelV2/OptionSelect'
 import { CONTROL_TYPE_ARRAY } from '../../../../_constants'
 import FlexRow from 'app/_components/FlexRow'
 import { Button } from 'app/_components/Button'
 import { IconSettings } from '@tabler/icons-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import DropdownOptions from 'app/_modules/DropdownOptions'
 import Checkbox from 'app/_components/Checkbox'
 import TooltipComponent from 'app/_components/TooltipComponent'
@@ -15,7 +15,6 @@ import OptionsRowLabel from 'app/_modules/AdvancedOptionsPanelV2/OptionsRowLabel
 const ControlNetOptions = () => {
   const { input, setInput } = useInputOptions()
   const [showDropdown, setShowDropdown] = useState(false)
-  const [controlType, setControlType] = useState({ value: '', label: 'none' })
 
   const handleControlMapSelect = (option: string) => {
     if (option === 'image_is_control' && input.image_is_control) {
@@ -35,34 +34,18 @@ const ControlNetOptions = () => {
     }
   }
 
-  useEffect(() => {
-    if (input.control_type) {
-      setControlType({
-        value: input.control_type,
-        label: input.control_type
-      })
-    } else if (input.control_type === '') {
-      setControlType({ value: '', label: 'none' })
-    }
-  }, [input.control_type])
-
   return (
     <OptionsRow>
       <OptionsRowLabel>ControlNet Type</OptionsRowLabel>
       <FlexRow style={{ columnGap: '7px', position: 'relative' }}>
-        <Select
-          options={CONTROL_TYPE_ARRAY.map((value) => {
-            if (value === '') {
-              return { value: '', label: 'none' }
-            }
-
-            return { value, label: value }
-          })}
-          onChange={(obj: { value: string; label: string }) => {
-            setInput({ control_type: obj.value })
-          }}
-          isSearchable={false}
-          value={controlType}
+        <OptionSelect
+          label="ControlNet type"
+          options={CONTROL_TYPE_ARRAY.map((value) => ({
+            value,
+            label: value || 'none'
+          }))}
+          onChange={(control_type) => setInput({ control_type })}
+          value={input.control_type}
         />
         {showDropdown && (
           <DropdownOptions

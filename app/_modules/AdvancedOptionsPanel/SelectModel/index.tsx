@@ -1,4 +1,4 @@
-import Select from 'app/_components/Select'
+import { SearchableSelect } from 'app/_modules/AdvancedOptionsPanelV2/OptionSelect'
 import { useState } from 'react'
 import DropdownOptions from 'app/_modules/DropdownOptions'
 import FlexRow from 'app/_components/FlexRow'
@@ -31,7 +31,8 @@ const SelectModel = ({
 
   const { modelDetails } = useStore(modelStore)
   const [showSettingsDropdown, setShowSettingsDropdown] = useState(false)
-  const [showMultiModel, setShowMultiModel] = useState(false)
+  const [multiModel, setShowMultiModel] = useState<boolean>()
+  const showMultiModel = multiModel ?? input.models.length > 1
   const [showFilter, setShowFilter] = useState(false)
   const [filterMode, setFilterMode] = useState('all')
 
@@ -53,9 +54,14 @@ const SelectModel = ({
     setInput({ models: [...modelArray], sampler })
   }
 
-  const modelsValue = modelsOptions.filter((option) => {
-    return input?.models?.indexOf(option.value) >= 0
-  })
+  // The saved names are available before the live model list and worker counts.
+  const modelsValue = input.models.map(
+    (value) =>
+      modelsOptions.find((option) => option.value === value) ?? {
+        value,
+        label: value
+      }
+  )
 
   const modelTitle = () => {
     if (filterMode === 'nsfw') {
@@ -115,14 +121,6 @@ const SelectModel = ({
     return modelsOptions
   }
 
-  let selectValue: any = modelsValue
-  let selectDisabled = disabled
-
-  if (input.useFavoriteModels) {
-    selectDisabled = true
-    selectValue = { label: 'Use favorite models', value: '' }
-  }
-
   const formatBaseline = (baseline: string) => {
     if (baseline === 'stable diffusion 1') {
       return `SD 1.5`
@@ -154,8 +152,9 @@ const SelectModel = ({
           justifyContent: 'flex-end'
         }}
       >
-        <Select
-          isDisabled={selectDisabled}
+        <SearchableSelect
+          label="Image model"
+          isDisabled={disabled || input.useFavoriteModels}
           isMulti={showMultiModel}
           isSearchable={true}
           formatOptionLabel={(option, { context }) => {
@@ -181,7 +180,11 @@ const SelectModel = ({
               setInput({ models: [obj.value] })
             }
           }}
-          value={selectValue}
+          value={
+            input.useFavoriteModels
+              ? { label: 'Use favorite models', value: '' }
+              : modelsValue
+          }
         />
         <div className="flex flew-row gap-[8px]">
           <Button
@@ -198,6 +201,7 @@ const SelectModel = ({
           </Button>
           <Button
             className={styles['options-btn']}
+            aria-label="Filter models"
             onClick={() => setShowFilter(true)}
           >
             <IconFilter stroke={1.5} />
@@ -205,6 +209,7 @@ const SelectModel = ({
           {!hideOptions && (
             <Button
               className={styles['options-btn']}
+              aria-label="Model options"
               onClick={() => setShowSettingsDropdown(true)}
             >
               <IconSettings stroke={1.5} />
