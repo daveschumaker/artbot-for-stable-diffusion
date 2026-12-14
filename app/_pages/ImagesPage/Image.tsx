@@ -1,8 +1,8 @@
 /* eslint-disable @next/next/no-img-element */
-import React, { CSSProperties, useCallback, useEffect, useState } from 'react'
+import React, { CSSProperties } from 'react'
 
 import placeholderImage from '../../../public/placeholder.gif'
-import { base64toBlobUrl } from 'app/_utils/imageUtils'
+import { previewSource } from 'app/_utils/imageData'
 
 function Image({
   alt,
@@ -12,38 +12,20 @@ function Image({
 }: {
   alt: string
   id?: string
-  imageJob: any
+  imageJob: {
+    thumbnail?: string
+    base64String: string
+    height?: number
+    width?: number
+  }
   style?: CSSProperties
 }) {
-  const [imageSrc, setImageSrc] = useState<string | undefined>()
-
-  const loadImage = useCallback(async () => {
-    if (imageJob.thumbnail || imageJob.base64String) {
-      const img = await base64toBlobUrl(
-        imageJob.thumbnail || imageJob.base64String
-      )
-      if (img) {
-        setImageSrc(img)
-      }
-    }
-  }, [imageJob.base64String, imageJob.thumbnail])
-
-  useEffect(() => {
-    const hasImage = imageJob.base64String || imageJob.thumbnail
-    if (!imageSrc && hasImage) {
-      loadImage()
-    }
-
-    // Clean up Blob URL when the component unmounts
-    return () => {
-      if (imageSrc) URL.revokeObjectURL(imageSrc)
-    }
-  }, [imageJob.base64String, imageJob.thumbnail, imageSrc, loadImage])
+  const preview = imageJob.thumbnail || imageJob.base64String
 
   return (
     <img
       alt={alt}
-      src={imageSrc || placeholderImage.src}
+      src={preview ? previewSource(preview) : placeholderImage.src}
       id={id}
       height={imageJob.height}
       width={imageJob.width}

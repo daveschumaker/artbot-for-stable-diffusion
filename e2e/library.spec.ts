@@ -72,8 +72,118 @@ test('the gallery shows every image in a real library', async ({ page }) => {
   await expectNoCrash(page)
 })
 
-// Every tile starts as a placeholder, and the gallery's layout puts them all in
-// view at first, so in practice they all render straight away.
+test('gallery loads thumbnails and a single count before fetching the viewer on demand', async ({
+  page
+}) => {
+  const details: string[] = []
+  const viewer: string[] = []
+  page.on('request', (request) => {
+    if (request.url().includes('/artbot/image/tile-'))
+      details.push(request.url())
+  })
+  await page.route('**/_next/static/chunks/*.js*', async (route) => {
+    const response = await route.fetch()
+    if ((await response.text()).includes('image-details-content')) {
+      viewer.push(route.request().url())
+    }
+    await route.fulfill({ response })
+  })
+  await page.goto('/artbot/create')
+  await page.getByRole('button', { name: 'Filter image queue' }).waitFor()
+  await page.evaluate(async (fixture) => {
+    const table = (window as any)._artbotDb.completed
+    await table.bulkAdd(
+      Array.from({ length: 1000 }, (_, i) => ({
+        ...fixture,
+        jobId: 'tile-' + i,
+        prompt: 'gallery tile ' + i,
+        timestamp: 1700000000000 + i,
+        upscaled: i % 10 === 0
+      }))
+    )
+    const count = table.count.bind(table)
+    ;(window as any).galleryCounts = 0
+    table.count = () => {
+      ;(window as any).galleryCounts++
+      return count()
+    }
+  }, realImages[0])
+  await page.locator('header a[href="/artbot/images"]:visible').first().click()
+  const tile = page.locator('a[href="/artbot/image/tile-999"] img')
+  await expect(tile).toHaveAttribute('src', /^data:image\//)
+  await expect
+    .poll(() => tile.evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .toBeGreaterThan(1)
+  await expect(page.getByText(/Showing 1 - 50 of 1000/)).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  expect(await page.evaluate(() => (window as any).galleryCounts)).toBe(1)
+  expect(details).toEqual([])
+  expect(viewer).toEqual([])
+
+  await tile.click()
+  const image = page.locator('#image-modal #image-src img').first()
+  await expect(image).toHaveAttribute('alt', 'gallery tile 999')
+  await page.keyboard.press('ArrowRight')
+  await expect(image).toHaveAttribute('alt', 'gallery tile 998')
+  await page.keyboard.press('ArrowLeft')
+  await expect(image).toHaveAttribute('alt', 'gallery tile 999')
+  await page.keyboard.press('Escape')
+  await expect(image).toHaveCount(0)
+  await expect
+    .poll(() => page.evaluate(() => (window as any).galleryCounts))
+    .toBe(2)
+  expect(viewer).toHaveLength(1)
+
+  await page.getByTitle('Filter images', { exact: true }).click()
+  await page.getByRole('button', { name: 'Show upscaled' }).click()
+  await expect(page.getByText(/Showing 1 - 50 of 100 upscaled/)).toBeVisible()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator('a[href="/artbot/image/tile-490"]')).toBeVisible()
+  await page.getByTitle('Change layout').click()
+  await page.getByRole('button', { name: 'Sort by Oldest' }).click()
+  await expect(page.locator('a[href="/artbot/image/tile-500"]')).toBeVisible()
+  await page.goBack()
+  await expect(page.locator('a[href="/artbot/image/tile-490"]')).toBeVisible()
+  expect(await page.evaluate(() => (window as any).galleryCounts)).toBe(2)
+})
+
+test('both layouts display saved data URLs and originals without a thumbnail', async ({
+  page
+}) => {
+  const fixture = realImages[0]
+  const thumbnail = 'data:image/jpeg;base64,' + fixture.thumbnail
+  await seed(page, {
+    completed: [
+      { ...fixture, jobId: 'url', prompt: 'saved URL', thumbnail },
+      { ...fixture, jobId: 'original', thumbnail: '' }
+    ]
+  })
+  await page.reload()
+  for (const grid of [false, true]) {
+    if (grid) {
+      await page.getByTitle('Change layout').click()
+      await page.getByRole('button', { name: 'Square Grid' }).click()
+      await expect(
+        page.locator('a[href="/artbot/image/url"] img')
+      ).toHaveAttribute('style', /object-fit: cover/)
+    }
+    await expect(
+      page.locator('a[href="/artbot/image/url"] img')
+    ).toHaveAttribute('src', thumbnail)
+    await expectImageToDisplay(page, 'saved URL')
+    const original = page.locator('a[href="/artbot/image/original"] img')
+    await expect
+      .poll(() =>
+        original.evaluate((img: HTMLImageElement) => img.naturalWidth)
+      )
+      .toBeGreaterThan(1)
+    await expect(original).toHaveAttribute(
+      'src',
+      'data:image/webp;base64,' + fixture.base64String
+    )
+  }
+})
+
 test('the gallery renders every tile at a normal window size', async ({
   page
 }) => {

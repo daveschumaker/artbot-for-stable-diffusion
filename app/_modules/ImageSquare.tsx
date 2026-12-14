@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
-import clsx from 'clsx'
 import { JobImageDetails } from '_types'
+import { previewSource } from 'app/_utils/imageData'
+import placeholderImage from '../../public/placeholder.gif'
 
 interface ImageSquareProps {
   imageDetails: JobImageDetails
@@ -13,29 +14,18 @@ export default function ImageSquare({
   imageDetails,
   size = 180,
   id,
-  imageType = 'image/webp'
+  imageType
 }: ImageSquareProps) {
-  let base64String = `data:${imageType};base64,${
-    imageDetails.thumbnail || imageDetails.base64String
-  }`
-
-  if (!imageType) {
-    base64String = `data:image/webp;base64,${
-      imageDetails.thumbnail || imageDetails.base64String
-    }`
-  }
-
-  const classes = ['overflow-hidden', 'relative']
+  const preview = imageDetails.thumbnail || imageDetails.base64String
 
   return (
     <div
-      className={clsx(classes)}
+      className="overflow-hidden relative"
       style={{ width: `${size}px`, height: `${size}px`, position: 'relative' }}
     >
       <img
-        // fill
         id={id}
-        src={base64String}
+        src={preview ? previewSource(preview, imageType) : placeholderImage.src}
         alt={imageDetails?.prompt || ''}
         className="mx-auto rounded"
         style={{ objectFit: 'cover', width: `${size}px`, height: `${size}px` }}

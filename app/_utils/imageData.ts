@@ -1,3 +1,9 @@
+// Gallery and queue previews may already include a data URL in older libraries.
+export function previewSource(data: string, imageType?: string) {
+  if (data.startsWith('data:image/')) return data
+  return `data:${imageType || inferMimeTypeFromBase64(data)};base64,${data}`
+}
+
 export const getBase64 = (file: Blob) => {
   // readAsDataURL always produces a string result.
   return new Promise<string>((resolve) => {
