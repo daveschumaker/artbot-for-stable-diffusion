@@ -74,31 +74,87 @@ async function withCache<T>(run: (cache: Dexie) => Promise<T>) {
   }
 }
 
-export async function openGallerySnapshot(library: MySubClassedDexie) {
-  try {
-    const generation = selection()?.generation ?? ''
-    const saved = journal()
-      ? await withCache((cache) => cache.table<Snapshot>('snapshots').get(0))
-      : undefined
+function currentJournal(library: MySubClassedDexie) {
+  const state = journal()
+  if (
+    state?.library === library.name &&
+    state.generation === (selection()?.generation ?? '')
+  )
+    return state
+}
 
-    // The count request waits for earlier writers. Take the journal while
-    // the read transaction still excludes new writes to completed.
+async function readSnapshot(token: string) {
+  const saved = await withCache((cache) =>
+    cache.table<Snapshot>('snapshots').get(0)
+  )
+  if (
+    saved?.token === token &&
+    Array.isArray(saved.entries) &&
+    saved.entries.every(validEntry)
+  )
+    return saved
+}
+
+// Opening a menu is speculative. Never start a scan, rotate the journal
+// or read a full image until the user actually chooses a filter.
+export async function prepareGallerySnapshot(
+  library: MySubClassedDexie,
+  totalImages: number
+) {
+  try {
+    const state = currentJournal(library)
+    if (!state || state.dirty.length) return
+    const saved = await readSnapshot(state.token)
+    if (saved?.entries.length === totalImages) return saved
+  } catch {
+    // The actual query can retry using the usual recovery path.
+  }
+}
+
+export function snapshotIsClean(library: MySubClassedDexie, token: string) {
+  try {
+    const state = currentJournal(library)
+    return state?.token === token && !state.dirty.length
+  } catch {
+    return false
+  }
+}
+
+type SnapshotRead = {
+  entries?: Metadata[]
+  dirty: number[]
+  count: number
+  token?: string
+}
+
+export async function openGallerySnapshot(
+  library: MySubClassedDexie
+): Promise<SnapshotRead | undefined> {
+  try {
+    const initial = currentJournal(library)
+    // A direct filtered URL has no Show All count. Run the two independent
+    // database reads together, then check for intervening edits.
+    const [saved, total] = await Promise.all([
+      initial && readSnapshot(initial.token),
+      initial && !initial.dirty.length
+        ? library.completed.toCollection().count()
+        : undefined
+    ])
+    if (
+      saved &&
+      total === saved.entries.length &&
+      snapshotIsClean(library, saved.token)
+    ) {
+      return { entries: saved.entries, dirty: [], count: total }
+    }
+
+    // Take the journal while the read transaction excludes new writes.
     return await library.transaction('r', library.completed, async () => {
       const count = await library.completed.toCollection().count()
-      const state = journal()
-      const reuse =
-        saved &&
-        state &&
-        state.library === library.name &&
-        state.generation === generation &&
-        state.token === saved.token &&
-        Array.isArray(saved.entries) &&
-        saved.entries.every(validEntry)
+      const state = currentJournal(library)
+      const reuse = saved && state && state.token === saved.token
       const entries = reuse ? saved.entries : undefined
       const dirty = reuse ? state.dirty : []
-      if (entries && !dirty.length && entries.length === count) {
-        return { entries, dirty, count }
-      }
 
       // Rotate before reading any images. Concurrent edits now belong to
       // the new snapshot, even if they arrive halfway through a long scan.
@@ -108,7 +164,7 @@ export async function openGallerySnapshot(library: MySubClassedDexie) {
         journalKey,
         JSON.stringify({
           library: library.name,
-          generation,
+          generation: selection()?.generation ?? '',
           token,
           dirty: []
         })

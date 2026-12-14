@@ -22,7 +22,7 @@ import useGalleryImageModal from 'app/_pages/ImagesPage/useGalleryImageModal'
 import PageTitle from 'app/_components/PageTitle'
 import { bulkDeleteImages, fetchGalleryPage } from 'app/_utils/db'
 import { db } from 'app/_db/dexie'
-import { onGalleryChange } from 'app/_db/galleryIndex'
+import { onGalleryChange, prepareGalleryFilters } from 'app/_db/galleryIndex'
 import { trackEvent } from 'app/_api/telemetry'
 import { useWindowSize } from 'app/_hooks/useWindowSize'
 import MenuButton from 'app/_components/MenuButton'
@@ -347,16 +347,19 @@ const ImagesPage = () => {
     })
   }
 
-  const handleFilterButtonClick = useCallback(() => {
+  const handleFilterButtonClick = () => {
     if (componentState.showFilterMenu) {
       setComponentState({ showFilterMenu: false })
     } else {
+      if (filterMode === 'all' && !isLoading && !componentState.loadFailed) {
+        prepareGalleryFilters(componentState.totalImages)
+      }
       setComponentState({
         showFilterMenu: true,
         showLayoutMenu: false
       })
     }
-  }, [componentState.showFilterMenu, setComponentState])
+  }
 
   useEffect(() => {
     const handleKeyPress = (e: KeyboardEvent) => {

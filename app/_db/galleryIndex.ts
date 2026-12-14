@@ -1,7 +1,12 @@
 import Dexie, { cmp, type ObservabilitySet, RangeSet } from 'dexie'
 import { SourceProcessing } from 'app/_utils/promptUtils'
 import { db, type MySubClassedDexie } from './dexie'
-import { openGallerySnapshot, saveGallerySnapshot } from './gallerySnapshot'
+import {
+  openGallerySnapshot,
+  prepareGallerySnapshot,
+  saveGallerySnapshot,
+  snapshotIsClean
+} from './gallerySnapshot'
 
 // Never keep prompts, masks, thumbnails or originals in either index.
 function metadata(row: {
@@ -72,9 +77,11 @@ class GalleryIndex {
   private dirty = new Set<number>()
   private rebuild = true
   private pending?: Promise<void>
+  private prepared?: ReturnType<typeof this.prepareEntries>
 
   constructor(readonly library: MySubClassedDexie) {
     const unsubscribe = onGalleryChange(library, (keys) => {
+      this.prepared = undefined
       for (const { from, to } of keys) {
         if (from !== to || typeof from !== 'number') {
           // A clear or bulk import can invalidate the whole key range.
@@ -90,6 +97,22 @@ class GalleryIndex {
       if (current === this) current = undefined
     }
     library.on('close', close)
+  }
+
+  private async prepareEntries(totalImages: number) {
+    const saved = await prepareGallerySnapshot(this.library, totalImages)
+    if (!saved) return
+    const entries = new Map<number, Metadata>()
+    for (const entry of saved.entries) entries.set(entry.id, entry)
+    if (entries.size !== totalImages) return
+    return { token: saved.token, entries, ordered: this.orderEntries(entries) }
+  }
+
+  async prepare(totalImages: number) {
+    if (this.rebuild && !this.pending) {
+      this.prepared ??= this.prepareEntries(totalImages).catch(() => undefined)
+      await this.prepared
+    }
   }
 
   private async readChanges(changed: number[]) {
@@ -136,14 +159,25 @@ class GalleryIndex {
     this.dirty.clear()
     if (this.rebuild) {
       this.rebuild = false
+      const prepared = await this.prepared
+      this.prepared = undefined
+      if (prepared && snapshotIsClean(this.library, prepared.token)) {
+        this.entries = prepared.entries
+        this.ordered = prepared.ordered
+        return
+      }
       await this.load()
     } else {
       await this.readChanges(changed)
     }
 
+    this.ordered = this.orderEntries(this.entries)
+  }
+
+  private orderEntries(entries: Map<number, Metadata>) {
     // Match IndexedDB's timestamp index without another full key read on
     // every favorite change. Records without an indexable key are omitted.
-    this.ordered = Array.from(this.entries.values())
+    return Array.from(entries.values())
       .filter(({ timestamp }) => {
         if (typeof timestamp === 'number') return !Number.isNaN(timestamp)
         try {
@@ -176,6 +210,15 @@ class GalleryIndex {
 
 let current: GalleryIndex | undefined
 
+function galleryIndex() {
+  if (current?.library !== db) current = new GalleryIndex(db)
+  return current
+}
+
+export function prepareGalleryFilters(totalImages: number) {
+  return galleryIndex().prepare(totalImages)
+}
+
 export async function filteredGalleryPage({
   filterType,
   model,
@@ -189,8 +232,7 @@ export async function filteredGalleryPage({
   offset: number
   limit: number
 }) {
-  if (current?.library !== db) current = new GalleryIndex(db)
-  const index = current
+  const index = galleryIndex()
   const keys = await index.matchingKeys(filterType, model)
   if (sort !== 'old') keys.reverse()
   const page = keys.slice(offset, offset + limit)

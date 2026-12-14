@@ -108,14 +108,17 @@ test('a filtered reload reads one page of images from the saved index', async ({
   await expectRows(page, favorites.slice(0, 50))
   // Count reads from the application DB before the gallery mounts.
   await page.addInitScript(() => {
-    const reads = { rows: 0, scans: 0 }
+    const reads = { rows: 0, scans: 0, counts: 0, snapshots: 0 }
     ;(window as any).galleryReads = reads
     for (const proto of [IDBObjectStore.prototype, IDBIndex.prototype]) {
-      for (const name of ['get', 'getAll', 'openCursor']) {
+      for (const name of ['get', 'getAll', 'openCursor', 'count']) {
         const original = (proto as any)[name]
         ;(proto as any)[name] = function (...args: unknown[]) {
-          if ((this.objectStore ?? this).name === 'completed') {
+          const store = (this.objectStore ?? this).name
+          if (store === 'snapshots' && name === 'get') reads.snapshots++
+          if (store === 'completed') {
             if (name === 'get') reads.rows++
+            else if (name === 'count') reads.counts++
             else reads.scans++
           }
           return original.apply(this, args)
@@ -125,9 +128,27 @@ test('a filtered reload reads one page of images from the saved index', async ({
   })
   await page.reload()
   await expectRows(page, favorites.slice(0, 50))
-  expect(await page.evaluate(() => (window as any).galleryReads)).toEqual({
+  const reads = () => page.evaluate(() => (window as any).galleryReads)
+  expect(await reads()).toEqual({
     rows: 50,
-    scans: 0
+    scans: 0,
+    counts: 1,
+    snapshots: 1
+  })
+
+  await page.goto('/artbot/images')
+  await expectRows(page, newest.slice(0, 50))
+  const before = await reads()
+  expect(before.snapshots).toBe(0)
+  await page.getByTitle('Filter images', { exact: true }).click()
+  await expect.poll(async () => (await reads()).snapshots).toBe(1)
+  expect(await reads()).toEqual({ ...before, snapshots: 1 })
+  await page.getByText('Show favorited', { exact: true }).click()
+  await expectRows(page, favorites.slice(0, 50))
+  expect(await reads()).toEqual({
+    ...before,
+    rows: before.rows + 50,
+    snapshots: 1
   })
 })
 
