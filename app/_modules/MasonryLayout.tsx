@@ -34,10 +34,7 @@ const MasonryLayout = ({ children, gap = 20 }: any = {}) => {
   for (let i = 0; i < children.length; i++) {
     const columnIndex = i % columns
     columnWrapper[`column${columnIndex}`].push(
-      <div
-        style={{ marginBottom: `${gap}px` }}
-        key={`image_${i}_col_${columnIndex}`}
-      >
+      <div style={{ marginBottom: `${gap}px` }} key={children[i].key ?? i}>
         {children[i]}
       </div>
     )

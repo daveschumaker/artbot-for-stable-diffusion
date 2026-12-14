@@ -100,6 +100,67 @@ test('pagination visits every image once and preserves a partial last page on re
   ).toBe(175)
 })
 
+test('a slow filter keeps the current page visible and cannot replace a newer choice', async ({
+  page
+}) => {
+  await page.evaluate(() => {
+    const app = window as any
+    const table = app._artbotDb.completed
+    const bulkGet = table.bulkGet.bind(table)
+    table.bulkGet = async (...args: unknown[]) => {
+      table.bulkGet = bulkGet
+      const rows = await bulkGet(...args)
+      await new Promise<void>((resolve) => {
+        app.releasePage = resolve
+      })
+      return rows
+    }
+  })
+  await filter(page, 'Show favorited')
+  await page.waitForFunction(() => Boolean((window as any).releasePage))
+  const results = page.locator('[aria-busy]').filter({ has: tiles(page) })
+  await expect(results).toHaveAttribute('aria-busy', 'true')
+  await expect(results).toHaveAttribute('inert', '')
+  await expect(results.locator('svg[class*="Spinner"]')).toHaveCount(0)
+  await expect(page.getByText(/Showing 1 - 50 of 175/)).toBeVisible()
+  await expectRows(page, newest.slice(0, 50))
+
+  await filter(page, 'Show unfavorited')
+  const unfavorited = newest.filter((row) => !row.favorited).slice(0, 50)
+  await expectRows(page, unfavorited)
+  await expect(results).toHaveAttribute('aria-busy', 'false')
+  await expect(results).not.toHaveAttribute('inert', '')
+  await page.evaluate(async () => {
+    ;(window as any).releasePage()
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    )
+  })
+  await expectRows(page, unfavorited)
+  await expect(
+    page.getByText(/Showing 1 - 50 of 115 unfavorited/)
+  ).toBeVisible()
+})
+
+test('both layouts reuse a thumbnail that stays first across filter changes', async ({
+  page
+}) => {
+  const first = page.locator('a[href="/artbot/image/pagination-175"] img')
+  const favorites = newest.filter((row) => row.favorited)
+  for (const layout of ['Dynamic Layout', 'Square Grid']) {
+    await page.getByTitle('Change layout', { exact: true }).click()
+    await page.getByText(layout, { exact: true }).click()
+    const original = await first.elementHandle()
+    await filter(page, 'Show favorited')
+    await expectRows(page, favorites.slice(0, 50))
+    expect(await first.evaluate((img, saved) => img === saved, original)).toBe(
+      true
+    )
+    await page.goBack()
+    await expectRows(page, newest.slice(0, 50))
+  }
+})
+
 test('a filtered reload reads one page of images from the saved index', async ({
   page
 }) => {
