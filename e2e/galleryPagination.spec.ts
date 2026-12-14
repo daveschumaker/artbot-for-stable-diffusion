@@ -142,7 +142,39 @@ test('a slow filter keeps the current page visible and cannot replace a newer ch
   ).toBeVisible()
 })
 
-test('both layouts reuse a thumbnail that stays first across filter changes', async ({
+test('a filter can finish before the router observes the history change', async ({
+  page
+}) => {
+  await page.evaluate(() => {
+    // Change the address bar immediately, but hold back Next's notification.
+    const push = history.pushState
+    history.pushState = function (_, title, url) {
+      history.pushState = push
+      History.prototype.pushState.call(history, history.state, title, url)
+    }
+    const app = window as any
+    const table = app._artbotDb.completed
+    const bulkGet = table.bulkGet.bind(table)
+    app.filterReads = 0
+    table.bulkGet = (...args: unknown[]) => {
+      app.filterReads++
+      return bulkGet(...args)
+    }
+  })
+
+  await filter(page, 'Show favorited')
+  const favorites = newest.filter((row) => row.favorited)
+  await expectRows(page, favorites.slice(0, 50))
+  await page.evaluate(() => history.replaceState(null, '', location.href))
+  await showPage(page, 2, favorites)
+  await page.goBack()
+  await expectRows(page, favorites.slice(0, 50))
+  await page.goForward()
+  await expectRows(page, favorites.slice(50))
+  expect(await page.evaluate(() => (window as any).filterReads)).toBe(4)
+})
+
+test('both layouts reuse tile links and replace only changed previews', async ({
   page
 }) => {
   const first = page.locator('a[href="/artbot/image/pagination-175"] img')
@@ -151,13 +183,41 @@ test('both layouts reuse a thumbnail that stays first across filter changes', as
     await page.getByTitle('Change layout', { exact: true }).click()
     await page.getByText(layout, { exact: true }).click()
     const original = await first.elementHandle()
+    const second = page.locator('[data-gallery-index="1"] a')
+    const isFavorite = () =>
+      second.evaluate(
+        (node) =>
+          getComputedStyle(node.parentElement!, '::after').backgroundImage !==
+          'none'
+      )
+    expect(await isFavorite()).toBe(false)
+    const link = await second.elementHandle()
+    const preview = await second.locator('img').elementHandle()
     await filter(page, 'Show favorited')
     await expectRows(page, favorites.slice(0, 50))
     expect(await first.evaluate((img, saved) => img === saved, original)).toBe(
       true
     )
+    expect(await second.evaluate((node, saved) => node === saved, link)).toBe(
+      true
+    )
+    await expect(second).toHaveAttribute(
+      'href',
+      '/artbot/image/' + favorites[1].jobId
+    )
+    await expect(second.locator('img')).toHaveAttribute(
+      'alt',
+      favorites[1].prompt
+    )
+    expect(await isFavorite()).toBe(true)
+    expect(
+      await second
+        .locator('img')
+        .evaluate((img, saved) => img === saved, preview)
+    ).toBe(false)
     await page.goBack()
     await expectRows(page, newest.slice(0, 50))
+    expect(await isFavorite()).toBe(false)
   }
 })
 

@@ -1,0 +1,12 @@
+/* One shared decoration, even when the entire page is favorited. */
+.favorite::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 32px;
+  height: 32px;
+  pointer-events: none;
+  background: center / contain no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%2314b8a6' stroke='white' stroke-width='1.5' stroke-linejoin='round' d='M12 20.5 4 12.7C-1 7.3 6.6.4 12 6.2 17.4.4 25 7.3 20 12.7Z'/%3E%3C/svg%3E");
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { fetchGalleryPage } from 'app/_utils/db'
 
@@ -28,57 +28,60 @@ async function readPage(query: ReturnType<typeof galleryQuery>) {
   }
 }
 
-export default function useGalleryPage(
-  limit: number,
-  savedSort: string | null,
-  revision: number
-) {
-  const search = useSearchParams()?.toString() ?? ''
-  const query = useMemo(
-    () => galleryQuery(search, limit, savedSort),
-    [search, limit, savedSort]
-  )
-  const [page, setPage] = useState<
-    Awaited<ReturnType<typeof readPage>> & {
-      query: typeof query
-    }
-  >()
-  const pending = useRef<{
-    search: string
+type Query = ReturnType<typeof galleryQuery>
+type Snapshot = {
+  search: string
+  query: Query
+  page?: Awaited<ReturnType<typeof readPage>> & { query: Query }
+}
+
+function currentSearch() {
+  return new URLSearchParams(window.location.search).toString()
+}
+
+// Each mounted gallery owns one reader. Publish completed IndexedDB results
+// directly to React without waiting for Next's search params to catch up.
+function createGalleryReader() {
+  let snapshot: Snapshot | undefined
+  let active: { revision: number; savedSort: string | null } | undefined
+  const listeners = new Set<() => void>()
+  function publish(next: Snapshot) {
+    snapshot = next
+    listeners.forEach((notify) => notify())
+  }
+
+  function load(
+    search: string,
+    limit: number,
+    savedSort: string | null,
     revision: number
-    result: ReturnType<typeof readPage>
-  } | null>(null)
+  ) {
+    const previous =
+      snapshot?.search === search &&
+      snapshot.query.limit === limit &&
+      active?.savedSort === savedSort
+        ? snapshot.query
+        : undefined
+    if (previous && active?.revision === revision) return
 
-  // Start the IndexedDB read in the click handler, in parallel with the
-  // history update. Back, Forward and external changes use the same effect.
-  const navigate = useCallback(
-    (params: URLSearchParams) => {
-      const next = params.toString()
-      if (next === search) return
-      pending.current = {
-        search: next,
-        revision,
-        result: readPage(galleryQuery(next, limit, savedSort))
-      }
-      window.history.pushState(null, '', galleryUrl(params))
-    },
-    [search, revision, limit, savedSort]
-  )
+    const request = { revision, savedSort }
+    active = request
+    const path = window.location.pathname
+    const query = previous ?? galleryQuery(search, limit, savedSort)
+    const result = readPage(query)
+    // Same-query refreshes leave the current page interactive.
+    if (!previous) publish({ search, query, page: snapshot?.page })
 
-  useEffect(() => {
-    let active = true
-    const request = pending.current
-    pending.current = null
-    const result =
-      request?.search === search && request.revision === revision
-        ? request.result
-        : readPage(query)
     result.then((next) => {
+      if (active !== request) return
       if (
-        !active ||
-        new URLSearchParams(window.location.search).toString() !== search
-      )
+        !listeners.size ||
+        window.location.pathname !== path ||
+        currentSearch() !== search
+      ) {
+        active = undefined
         return
+      }
       if (
         !next.loadFailed &&
         query.offset &&
@@ -90,16 +93,65 @@ export default function useGalleryPage(
         if (last) params.set('offset', String(last))
         else params.delete('offset')
         window.history.replaceState(null, '', galleryUrl(params))
+        load(params.toString(), limit, savedSort, revision)
         return
       }
-      // Counts, ordering and tiles always describe the same completed read.
-      setPage({ ...next, query })
+      publish({ search, query, page: { ...next, query } })
     })
-    return () => {
-      active = false
-    }
-  }, [search, query, limit, revision])
+  }
 
+  return {
+    load,
+    read: () => snapshot,
+    subscribe(notify: () => void) {
+      listeners.add(notify)
+      return () => {
+        listeners.delete(notify)
+      }
+    }
+  }
+}
+
+export default function useGalleryPage(
+  limit: number,
+  savedSort: string | null,
+  revision: number
+) {
+  const routeSearch = useSearchParams()?.toString() ?? ''
+  const [reader] = useState(createGalleryReader)
+  const snapshot = useSyncExternalStore(
+    reader.subscribe,
+    reader.read,
+    reader.read
+  )
+  const loadCurrent = useCallback(() => {
+    reader.load(currentSearch(), limit, savedSort, revision)
+  }, [reader, limit, savedSort, revision])
+
+  const navigate = useCallback(
+    (params: URLSearchParams) => {
+      if (params.toString() === currentSearch()) return
+      window.history.pushState(null, '', galleryUrl(params))
+      loadCurrent()
+    },
+    [loadCurrent]
+  )
+
+  // Browser history can move again before a router transition commits.
+  // Always use the address bar and coalesce notifications for the same read.
+  useEffect(() => {
+    const path = window.location.pathname
+    const onPopState = () => {
+      if (window.location.pathname === path) loadCurrent()
+    }
+    loadCurrent()
+    window.addEventListener('popstate', onPopState)
+    return () => window.removeEventListener('popstate', onPopState)
+  }, [routeSearch, loadCurrent])
+
+  const search = snapshot?.search ?? routeSearch
+  const query = snapshot?.query ?? galleryQuery(search, limit, savedSort)
+  const page = snapshot?.page
   return {
     search,
     navigate,

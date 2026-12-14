@@ -1,16 +1,13 @@
 import { memo, type MouseEvent } from 'react'
 import isMobile from 'is-mobile'
-import {
-  IconCircleCheck,
-  IconHeart,
-  IconInfoCircleFilled
-} from '@tabler/icons-react'
+import { IconCircleCheck, IconInfoCircleFilled } from '@tabler/icons-react'
 import { Tooltip } from 'react-tooltip'
 import 'react-tooltip/dist/react-tooltip.css'
 import tooltipStyles from 'app/_components/TooltipComponent/tooltip.module.css'
 import MasonryLayout from 'app/_modules/MasonryLayout'
 import GalleryImageLink from './GalleryImageLink'
 import Image from './Image'
+import styles from './galleryTiles.module.css'
 
 type GalleryImage = {
   id: string
@@ -47,8 +44,14 @@ function GalleryTiles({
   const showTooltips = !isMobile()
   const tiles = images.map((image, index) => {
     const selected = selecting && selection.includes(image.id)
+    // Reuse the stateless tile and link by position. Key the preview itself
+    // by job so a newly assigned link never shows the old job's pixels.
     return (
-      <div key={image.jobId} className="relative" data-gallery-index={index}>
+      <div
+        key={index}
+        className={image.favorited ? `relative ${styles.favorite}` : 'relative'}
+        data-gallery-index={index}
+      >
         <GalleryImageLink
           href={`/image/${image.jobId}`}
           selecting={selecting}
@@ -59,6 +62,7 @@ function GalleryTiles({
             <IconInfoCircleFilled className="ml-1 text-teal-500" size={20} />
           )}
           <Image
+            key={image.jobId}
             id={'image_' + image.id}
             preview={image.thumbnail || image.base64String}
             width={image.width}
@@ -75,14 +79,6 @@ function GalleryTiles({
               className="absolute bottom-1 right-1"
               fill={selected ? 'blue' : 'none'}
               stroke={selected ? 'white' : undefined}
-            />
-          )}
-          {image.favorited && (
-            <IconHeart
-              className="absolute right-1 top-1"
-              fill="#14B8A6"
-              width={1}
-              size={32}
             />
           )}
         </GalleryImageLink>
