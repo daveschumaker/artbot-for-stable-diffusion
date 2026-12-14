@@ -7,7 +7,7 @@ import {
   setUnsupportedBrowser
 } from 'app/_store/appStore'
 import { JobStatus } from '_types'
-import { SourceProcessing } from './promptUtils'
+import { filteredGalleryPage } from 'app/_db/galleryIndex'
 import {
   deletePendingJobs,
   setPendingJob,
@@ -243,47 +243,19 @@ export const countCompletedJobs = async () => {
   return await db?.completed?.orderBy('timestamp').count()
 }
 
-const isText2Img = (entry: any) =>
-  !entry.img2img &&
-  (!entry.source_processing ||
-    entry.source_processing === SourceProcessing.Prompt)
-
-function matchesGalleryFilter(entry: any, filterType: string, model: string) {
-  switch (filterType) {
-    case 'model':
-      return Boolean(
-        entry.models?.includes(model) || entry.model?.includes(model)
-      )
-    case 'favorited':
-      return entry.favorited === true
-    case 'unfavorited':
-      return entry.favorited !== true
-    case 'text2img':
-      return isText2Img(entry)
-    case 'img2img':
-      return Boolean(
-        entry.img2img || entry.source_processing === SourceProcessing.Img2Img
-      )
-    case 'inpainting':
-      return Boolean(
-        entry.source_processing === SourceProcessing.InPainting ||
-          entry.source_mask
-      )
-    case 'upscaled':
-      return entry.upscaled === true
-    default:
-      return true
-  }
-}
-
 export const countFilterCompleted = async ({
   filterType = 'favorited',
   model = ''
-} = {}) =>
-  db.completed
-    .orderBy('timestamp')
-    .filter((entry: any) => matchesGalleryFilter(entry, filterType, model))
-    .count()
+} = {}) => {
+  const { totalImages } = await filteredGalleryPage({
+    filterType,
+    model,
+    sort: 'old',
+    offset: 0,
+    limit: 0
+  })
+  return totalImages
+}
 
 export const filterCompletedByModel = (model: string) =>
   countFilterCompleted({ filterType: 'model', model })
@@ -295,17 +267,16 @@ export const filterCompletedJobs = async ({
   filterType = 'favorited',
   model = ''
 } = {}) => {
-  const rows = db.completed.orderBy('timestamp')
-  if (sort !== 'old') rows.reverse()
-  return rows
-    .filter((entry: any) => matchesGalleryFilter(entry, filterType, model))
-    .offset(offset)
-    .limit(limit)
-    .toArray()
+  const { images } = await filteredGalleryPage({
+    filterType,
+    model,
+    sort,
+    offset,
+    limit
+  })
+  return images
 }
 
-// Filtered totals require a scan. Keep just the requested page during that
-// same pass instead of reading the image data again to calculate the count.
 export async function fetchGalleryPage({
   limit,
   offset,
@@ -327,16 +298,7 @@ export async function fetchGalleryPage({
     return { images, totalImages }
   }
 
-  const images: CreateImageRequest[] = []
-  let totalImages = 0
-  const rows = db.completed.orderBy('timestamp')
-  if (sort !== 'old') rows.reverse()
-  await rows.each((entry: CreateImageRequest) => {
-    if (!matchesGalleryFilter(entry, filterType, model)) return
-    if (totalImages >= offset && images.length < limit) images.push(entry)
-    totalImages++
-  })
-  return { images, totalImages }
+  return filteredGalleryPage({ limit, offset, sort, filterType, model })
 }
 
 export const fetchCompletedJobs = async ({
@@ -414,7 +376,7 @@ export const updateCompletedJob = async (
   tableId: number,
   updatedObject: object
 ) => {
-  db.completed.update(tableId, updatedObject)
+  await db.completed.update(tableId, updatedObject)
 }
 
 // A claim older than this belongs to a tab that was reloaded or closed while

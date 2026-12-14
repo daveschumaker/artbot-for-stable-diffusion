@@ -8,10 +8,12 @@ function Image({
   alt,
   id,
   imageJob,
+  loading,
   style
 }: {
   alt: string
   id?: string
+  loading?: 'eager' | 'lazy'
   imageJob: {
     thumbnail?: string
     base64String: string
@@ -25,6 +27,7 @@ function Image({
   return (
     <img
       alt={alt}
+      loading={loading}
       src={preview ? previewSource(preview) : placeholderImage.src}
       id={id}
       height={imageJob.height}

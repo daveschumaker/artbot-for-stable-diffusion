@@ -8,12 +8,14 @@ interface ImageSquareProps {
   size?: number
   id?: string
   imageType?: string
+  loading?: 'eager' | 'lazy'
 }
 
 export default function ImageSquare({
   imageDetails,
   size = 180,
   id,
+  loading,
   imageType
 }: ImageSquareProps) {
   const preview = imageDetails.thumbnail || imageDetails.base64String
@@ -25,6 +27,7 @@ export default function ImageSquare({
     >
       <img
         id={id}
+        loading={loading}
         src={preview ? previewSource(preview, imageType) : placeholderImage.src}
         alt={imageDetails?.prompt || ''}
         className="mx-auto rounded"

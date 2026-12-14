@@ -1,0 +1,162 @@
+import Dexie, { type ObservabilitySet, RangeSet } from 'dexie'
+import { SourceProcessing } from 'app/_utils/promptUtils'
+import { db, type MySubClassedDexie } from './dexie'
+
+// Never keep prompts, masks, thumbnails or originals in the session index.
+function metadata(row: {
+  models?: string[]
+  model?: string
+  favorited?: boolean
+  upscaled?: boolean
+  img2img?: boolean
+  source_processing?: string
+  source_mask?: string
+}) {
+  const processing = row.source_processing
+  return {
+    models: row.models,
+    model: row.model,
+    favorited: row.favorited === true,
+    unfavorited: row.favorited !== true,
+    upscaled: row.upscaled === true,
+    text2img:
+      !row.img2img && (!processing || processing === SourceProcessing.Prompt),
+    img2img: Boolean(row.img2img || processing === SourceProcessing.Img2Img),
+    inpainting:
+      processing === SourceProcessing.InPainting || Boolean(row.source_mask)
+  }
+}
+
+type Metadata = ReturnType<typeof metadata>
+
+function matches(entry: Metadata, filter: string, model: string) {
+  switch (filter) {
+    case 'model':
+      return entry.models?.includes(model) || entry.model?.includes(model)
+    case 'favorited':
+    case 'unfavorited':
+    case 'upscaled':
+    case 'text2img':
+    case 'img2img':
+    case 'inpainting':
+      return entry[filter]
+    default:
+      return true
+  }
+}
+
+// Dexie reports committed primary keys, including changes from other tabs.
+export function onGalleryChange(
+  library: MySubClassedDexie,
+  changed: (keys: RangeSet) => void
+) {
+  const part = `idb://${library.name}/completed/`
+  const listener = (parts: ObservabilitySet) => {
+    if (parts[part]) changed(RangeSet(parts[part]))
+  }
+  Dexie.on('storagemutated', listener)
+  return () => Dexie.on.storagemutated.unsubscribe(listener)
+}
+
+// Read in short transactions so a large library doesn't block queue writes.
+const chunkSize = 32
+
+class GalleryIndex {
+  private entries = new Map<number, Metadata>()
+  private ordered: number[] = []
+  private dirty = new Set<number>()
+  private rebuild = true
+  private pending?: Promise<void>
+
+  constructor(readonly library: MySubClassedDexie) {
+    const unsubscribe = onGalleryChange(library, (keys) => {
+      for (const { from, to } of keys) {
+        if (from !== to || typeof from !== 'number') {
+          // A clear or bulk import can invalidate the whole key range.
+          this.rebuild = true
+          return
+        }
+        this.dirty.add(from)
+      }
+    })
+    const close = () => {
+      unsubscribe()
+      library.on.close.unsubscribe(close)
+      if (current === this) current = undefined
+    }
+    library.on('close', close)
+  }
+
+  private async update() {
+    const table = this.library.completed
+    const changed = Array.from(this.dirty)
+    this.dirty.clear()
+    if (this.rebuild) {
+      this.rebuild = false
+      this.entries.clear()
+      let last: number | undefined
+      while (!this.rebuild) {
+        const chunk =
+          last === undefined ? table : table.where(':id').above(last)
+        const rows = await chunk.limit(chunkSize).toArray()
+        for (const row of rows) this.entries.set(row.id, metadata(row))
+        if (rows.length < chunkSize) break
+        last = rows[rows.length - 1].id
+      }
+    } else {
+      for (let i = 0; i < changed.length; i += chunkSize) {
+        const ids = changed.slice(i, i + chunkSize)
+        const rows = await table.bulkGet(ids)
+        for (const id of ids) this.entries.delete(id)
+        for (const row of rows) {
+          if (row) this.entries.set(row.id, metadata(row))
+        }
+      }
+    }
+    // Preserve the native timestamp index order, including ties and legacy rows.
+    this.ordered = await table.orderBy('timestamp').primaryKeys()
+  }
+
+  async matchingKeys(filter: string, model: string) {
+    // Share a cold build across rapid switches. Drain writes committed mid-scan.
+    while (this.pending || this.rebuild || this.dirty.size) {
+      this.pending ??= this.update()
+        .catch((error) => {
+          this.rebuild = true
+          throw error
+        })
+        .finally(() => {
+          this.pending = undefined
+        })
+      await this.pending
+    }
+    return this.ordered.filter((id) => {
+      const entry = this.entries.get(id)
+      return entry && matches(entry, filter, model)
+    })
+  }
+}
+
+let current: GalleryIndex | undefined
+
+export async function filteredGalleryPage({
+  filterType,
+  model,
+  sort,
+  offset,
+  limit
+}: {
+  filterType: string
+  model: string
+  sort: string
+  offset: number
+  limit: number
+}) {
+  if (current?.library !== db) current = new GalleryIndex(db)
+  const index = current
+  const keys = await index.matchingKeys(filterType, model)
+  if (sort !== 'old') keys.reverse()
+  const page = keys.slice(offset, offset + limit)
+  const images = page.length ? await index.library.completed.bulkGet(page) : []
+  return { images: images.filter(Boolean), totalImages: keys.length }
+}

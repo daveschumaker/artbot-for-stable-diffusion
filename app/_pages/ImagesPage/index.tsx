@@ -10,15 +10,19 @@ import React, {
   useReducer,
   useState
 } from 'react'
-import { useRouter, useSearchParams } from 'next/navigation'
+import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import GalleryImageLink from 'app/_pages/ImagesPage/GalleryImageLink'
-import LazyLoad from 'app/_components/LazyLoad'
+import { Tooltip } from 'react-tooltip'
+import 'react-tooltip/dist/react-tooltip.css'
+import tooltipStyles from 'app/_components/TooltipComponent/tooltip.module.css'
 
 import useGalleryImageModal from 'app/_pages/ImagesPage/useGalleryImageModal'
 
 import PageTitle from 'app/_components/PageTitle'
 import { bulkDeleteImages, fetchGalleryPage } from 'app/_utils/db'
+import { db } from 'app/_db/dexie'
+import { onGalleryChange } from 'app/_db/galleryIndex'
 import { trackEvent } from 'app/_api/telemetry'
 import { useWindowSize } from 'app/_hooks/useWindowSize'
 import MenuButton from 'app/_components/MenuButton'
@@ -28,7 +32,6 @@ import { useEffectOnce } from 'app/_hooks/useEffectOnce'
 import AppSettings from 'app/_data-models/AppSettings'
 import { useStore } from 'statery'
 import { appInfoStore } from 'app/_store/appStore'
-import TooltipComponent from 'app/_components/TooltipComponent'
 import isMobile from 'is-mobile'
 import { useModal } from '@ebay/nice-modal-react'
 import {
@@ -36,6 +39,7 @@ import {
   IconDotsVertical,
   IconFilter,
   IconHeart,
+  IconInfoCircleFilled,
   IconTrash
 } from '@tabler/icons-react'
 import ConfirmationModal from 'app/_modules/ConfirmationModal'
@@ -52,11 +56,26 @@ import ImageSquare from 'app/_modules/ImageSquare'
 import Pagination from 'app/_components/Pagination'
 import Image from './Image'
 
+type GalleryImage = {
+  id: string
+  jobId: string
+  favorited: boolean
+  base64String: string
+  thumbnail?: string
+  prompt: string
+  sampler: string
+  models?: string[]
+}
+
+// The gallery reads IndexedDB. Query changes need history, but no server render.
+function galleryUrl(query: URLSearchParams) {
+  return query.size ? `?${query}` : window.location.pathname
+}
+
 const ImagesPage = () => {
   const confirmationModal = useModal(ConfirmationModal)
   const LIMIT = AppSettings.get('imagesPerPage') || 50
 
-  const router = useRouter()
   const searchParams = useSearchParams()
   const size = useWindowSize()
   const { imageDetailsModalOpen: isImageModalOpen } = useStore(appInfoStore)
@@ -96,6 +115,23 @@ const ImagesPage = () => {
   })
   const isLoading = componentState.loadedQuery !== pageQuery
 
+  useEffect(() => {
+    // The viewer refreshes the gallery once on close.
+    if (isImageModalOpen) return
+    let frame = 0
+    const unsubscribe = onGalleryChange(db, () => {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        refresh()
+      })
+    })
+    return () => {
+      unsubscribe()
+      cancelAnimationFrame(frame)
+    }
+  }, [isImageModalOpen])
+
   // One query per URL change. Ignore a late scan if the user has already
   // changed filters or left the gallery.
   useEffect(() => {
@@ -108,7 +144,7 @@ const ImagesPage = () => {
           const last = Math.max(0, Math.ceil(totalImages / LIMIT) - 1) * LIMIT
           if (last) query.set('offset', String(last))
           else query.delete('offset')
-          router.replace(`/images?${query}`)
+          window.history.replaceState(null, '', galleryUrl(query))
           return
         }
         setComponentState({
@@ -130,13 +166,12 @@ const ImagesPage = () => {
     return () => {
       active = false
     }
-  }, [LIMIT, offset, pageQuery, revision, router, setComponentState])
+  }, [LIMIT, offset, pageQuery, revision, setComponentState])
 
   const handleDeleteImageClick = useCallback(async () => {
     await bulkDeleteImages(componentState.deleteSelection)
     setComponentState({ deleteMode: false, deleteSelection: [] })
     confirmationModal.remove()
-    refresh()
   }, [componentState.deleteSelection, confirmationModal, setComponentState])
 
   const changeFilter = (filter: string) => {
@@ -145,14 +180,14 @@ const ImagesPage = () => {
     query.delete('offset')
     if (filter === 'all') query.delete('filter')
     else query.set('filter', filter)
-    router.push(`/images?${query}`)
+    window.history.pushState(null, '', galleryUrl(query))
   }
 
   const changeSort = (sort: 'new' | 'old') => {
     libraryStorage.setItem('imagePageSort', sort)
     const query = new URLSearchParams(searchParams?.toString())
     query.set('sort', sort)
-    router.push(`/images?${query}`)
+    window.history.pushState(null, '', galleryUrl(query))
     trackEvent({
       event: 'MENU_CLICK',
       action: `sort_${sort}`,
@@ -169,9 +204,9 @@ const ImagesPage = () => {
       const query = new URLSearchParams(searchParams?.toString())
       query.set('offset', String(next))
       window.scrollTo(0, 0)
-      router.push(`/images?${query}`)
+      window.history.pushState(null, '', galleryUrl(query))
     },
-    [LIMIT, componentState.totalImages, isImageModalOpen, router, searchParams]
+    [LIMIT, componentState.totalImages, isImageModalOpen, searchParams]
   )
 
   const handleLoadMore = useCallback(
@@ -382,6 +417,73 @@ const ImagesPage = () => {
 
     return descriptorMap[filterMode as keyof typeof descriptorMap]
   }
+
+  const grid = componentState.layoutMode === 'grid'
+  const showTooltips = !isMobile()
+  const visibleImages: GalleryImage[] = isLoading ? [] : componentState.images
+  const tiles = visibleImages.map((image, index) => {
+    const selected =
+      componentState.deleteMode &&
+      componentState.deleteSelection.includes(image.id)
+    const loading = index < 4 ? 'eager' : 'lazy'
+    return (
+      <div key={image.jobId} className="relative" data-gallery-index={index}>
+        <GalleryImageLink
+          href={`/image/${image.jobId}`}
+          selecting={componentState.deleteMode}
+          onClick={(e) => handleImageClick(e, image.id, image.jobId)}
+          tabIndex={0}
+        >
+          {grid ? (
+            <>
+              {showTooltips && (
+                <IconInfoCircleFilled
+                  className="ml-1 text-teal-500"
+                  size={20}
+                />
+              )}
+              <ImageSquare
+                id={'image_' + image.id}
+                imageDetails={image}
+                loading={loading}
+              />
+            </>
+          ) : (
+            <Image
+              id={'image_' + image.id}
+              imageJob={image}
+              loading={loading}
+              style={{
+                borderRadius: '4px',
+                display: 'block',
+                maxWidth: '300px',
+                width: '100%'
+              }}
+              alt={image.prompt}
+            />
+          )}
+          {selected && (
+            <div className="absolute inset-0 bg-[gray] opacity-60" />
+          )}
+          {componentState.deleteMode && (
+            <IconCircleCheck
+              className="absolute bottom-1 right-1"
+              fill={selected ? 'blue' : 'none'}
+              stroke={selected ? 'white' : undefined}
+            />
+          )}
+          {image.favorited && (
+            <IconHeart
+              className="absolute right-1 top-1"
+              fill="#14B8A6"
+              width={1}
+              size={32}
+            />
+          )}
+        </GalleryImageLink>
+      </div>
+    )
+  })
 
   return (
     <div className="relative" {...handlers}>
@@ -677,184 +779,35 @@ const ImagesPage = () => {
       )}
 
       <div className={defaultStyle}>
-        {!isLoading &&
-          componentState.images.length > 0 &&
-          componentState.layoutMode === 'layout' && (
-            <MasonryLayout columns={imageColumns} gap={8}>
-              {componentState.images.map(
-                (image: {
-                  id: string
-                  favorited: boolean
-                  jobId: string
-                  base64String: string
-                  thumbnail: string
-                  prompt: string
-                  timestamp: number
-                  seed: number
-                  sampler: string
-                  models: Array<string>
-                }) => {
-                  return (
-                    <LazyLoad key={image.jobId}>
-                      <div className="relative">
-                        <GalleryImageLink
-                          href={`/image/${image.jobId}`}
-                          selecting={componentState.deleteMode}
-                          onClick={(e) =>
-                            handleImageClick(e, image.id, image.jobId)
-                          }
-                          tabIndex={0}
-                        >
-                          {!isMobile() && (
-                            <TooltipComponent
-                              hideIcon
-                              tooltipId={'image_' + image.id}
-                            >
-                              <div
-                                className="font-mono text-xs"
-                                style={{
-                                  overflowWrap: 'break-word',
-                                  wordBreak: 'break-word'
-                                }}
-                              >
-                                <div className="mb-2">{image.prompt}</div>
-                                {image.models &&
-                                  Array.isArray(image.models) && (
-                                    <div>Model: {image.models[0]}</div>
-                                  )}
-                                <div>Sampler: {image.sampler}</div>
-                              </div>
-                            </TooltipComponent>
-                          )}
-                          <Image
-                            id={'image_' + image.id}
-                            imageJob={image}
-                            style={{
-                              borderRadius: '4px',
-                              display: 'block',
-                              maxWidth: '300px',
-                              width: '100%'
-                            }}
-                            alt={image.prompt}
-                          />
-                          {componentState.deleteMode &&
-                            componentState.deleteSelection.indexOf(image.id) >=
-                              0 && (
-                              <div className="absolute inset-0 bg-[gray] opacity-60" />
-                            )}
-                          {componentState.deleteMode &&
-                            componentState.deleteSelection.indexOf(image.id) ===
-                              -1 && (
-                              <IconCircleCheck className="absolute bottom-1 right-1" />
-                            )}
-                          {componentState.deleteMode &&
-                            componentState.deleteSelection.indexOf(image.id) >=
-                              0 && (
-                              <IconCircleCheck
-                                className="absolute bottom-1 right-1"
-                                fill="blue"
-                                stroke="white"
-                              />
-                            )}
-                          {image.favorited && (
-                            <IconHeart
-                              className="absolute right-1 top-1"
-                              fill="#14B8A6"
-                              width={1}
-                              size={32}
-                            />
-                          )}
-                        </GalleryImageLink>
-                      </div>
-                    </LazyLoad>
-                  )
-                }
-              )}
-            </MasonryLayout>
-          )}
-        {!isLoading &&
-          componentState.images.length > 0 &&
-          componentState.layoutMode === 'grid' && (
-            <>
-              {componentState.images.map(
-                (image: {
-                  id: string
-                  jobId: string
-                  base64String: string
-                  thumbnail: string
-                  prompt: string
-                  timestamp: number
-                  seed: number
-                  favorited: boolean
-                  sampler: string
-                  models: Array<string>
-                }) => {
-                  return (
-                    <LazyLoad key={image.jobId}>
-                      <div className="relative">
-                        <GalleryImageLink
-                          href={`/image/${image.jobId}`}
-                          selecting={componentState.deleteMode}
-                          onClick={(e) =>
-                            handleImageClick(e, image.id, image.jobId)
-                          }
-                          tabIndex={0}
-                        >
-                          {!isMobile() && (
-                            <TooltipComponent tooltipId={'image_' + image.id}>
-                              <div
-                                className="font-mono text-xs"
-                                style={{
-                                  overflowWrap: 'break-word',
-                                  wordBreak: 'break-word'
-                                }}
-                              >
-                                <div className="mb-2">{image.prompt}</div>
-                                <div>Model: {image.models[0]}</div>
-                                <div>Sampler: {image.sampler}</div>
-                              </div>
-                            </TooltipComponent>
-                          )}
-                          <ImageSquare
-                            id={'image_' + image.id}
-                            imageDetails={image}
-                          />
-                          {componentState.deleteMode &&
-                            componentState.deleteSelection.indexOf(image.id) >=
-                              0 && (
-                              <div className="absolute inset-0 bg-[gray] opacity-60" />
-                            )}
-                          {componentState.deleteMode &&
-                            componentState.deleteSelection.indexOf(image.id) ===
-                              -1 && (
-                              <IconCircleCheck className="absolute bottom-1 right-1" />
-                            )}
-                          {componentState.deleteMode &&
-                            componentState.deleteSelection.indexOf(image.id) >=
-                              0 && (
-                              <IconCircleCheck
-                                className="absolute bottom-1 right-1"
-                                fill="blue"
-                                stroke="white"
-                              />
-                            )}
-                          {image.favorited && (
-                            <IconHeart
-                              className="absolute right-1 top-1"
-                              fill="#14B8A6"
-                              width={1}
-                              size={32}
-                            />
-                          )}
-                        </GalleryImageLink>
-                      </div>
-                    </LazyLoad>
-                  )
-                }
-              )}
-            </>
-          )}
+        {grid ? (
+          tiles
+        ) : (
+          <MasonryLayout columns={imageColumns} gap={8}>
+            {tiles}
+          </MasonryLayout>
+        )}
       </div>
+      {showTooltips && tiles.length > 0 && (
+        <Tooltip
+          anchorSelect="[data-gallery-index]"
+          className={tooltipStyles['tooltip-wrapper']}
+          place="bottom"
+          render={({ activeAnchor }) => {
+            const image =
+              visibleImages[Number(activeAnchor?.dataset.galleryIndex)]
+            if (!image) return null
+            return (
+              <div
+                className={`${tooltipStyles.tooltip} font-mono text-xs break-words`}
+              >
+                <div className="mb-2">{image.prompt}</div>
+                {image.models && <div>Model: {image.models[0]}</div>}
+                <div>Sampler: {image.sampler}</div>
+              </div>
+            )
+          }}
+        />
+      )}
 
       {!isLoading && componentState.totalImages > LIMIT && (
         <Pagination

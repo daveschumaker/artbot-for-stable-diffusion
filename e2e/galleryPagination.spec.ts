@@ -100,6 +100,41 @@ test('pagination visits every image once and preserves a partial last page on re
   ).toBe(175)
 })
 
+test('a filtered gallery follows additions, favorites and deletions in another tab', async ({
+  page,
+  context
+}) => {
+  const favorites = newest.filter((row) => row.favorited)
+  await filter(page, 'Show favorited')
+  await expectRows(page, favorites.slice(0, 50))
+  const other = await context.newPage()
+  await mockBackend(other)
+  await other.goto('/artbot/images')
+  await other.waitForFunction(() =>
+    Boolean((window as any)._artbotDb?.completed)
+  )
+  const added = {
+    ...newest[0],
+    id: 176,
+    jobId: 'new-result',
+    timestamp: newest[0].timestamp + 1,
+    favorited: true
+  }
+  await other.evaluate(async (row) => {
+    await (window as any)._artbotDb.completed.add(row)
+  }, added)
+  await expectRows(page, [added, ...favorites.slice(0, 49)])
+  await other.evaluate(async (id) => {
+    await (window as any)._artbotDb.completed.update(id, { favorited: false })
+  }, added.id)
+  await expectRows(page, favorites.slice(0, 50))
+  await other.evaluate(async (id) => {
+    await (window as any)._artbotDb.completed.delete(id)
+  }, favorites[0].id)
+  await expectRows(page, favorites.slice(1, 51))
+  await other.close()
+})
+
 test('favorites persist and both filtered galleries paginate after a last-page filter change', async ({
   page
 }) => {
