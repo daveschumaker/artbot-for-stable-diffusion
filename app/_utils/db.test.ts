@@ -279,6 +279,30 @@ describe('gallery filters', () => {
     }
   })
 
+  it('matches native timestamp ordering without a second key scan', async () => {
+    await db.completed.bulkAdd([
+      { jobId: 'missing', favorited: true },
+      { jobId: 'invalid', favorited: true, timestamp: NaN },
+      { jobId: 'early', favorited: true, timestamp: 0 },
+      { jobId: 'tie', favorited: true, timestamp: 100 },
+      { jobId: 'date', favorited: true, timestamp: new Date(100) },
+      { jobId: 'string', favorited: true, timestamp: '100' }
+    ])
+    const expected = await db.completed
+      .orderBy('timestamp')
+      .filter((row: { favorited: boolean }) => row.favorited)
+      .toArray()
+    const orderBy = jest.spyOn(db.completed, 'orderBy')
+    try {
+      expect(jobIds(await filterCompletedJobs({ sort: 'old' }))).toEqual(
+        jobIds(expected)
+      )
+      expect(orderBy).not.toHaveBeenCalled()
+    } finally {
+      orderBy.mockRestore()
+    }
+  })
+
   it('discards the index on close even if a restored library reuses the same keys', async () => {
     const { id } = await _getImageDetails('a')
     expect(await countFilterCompleted()).toBe(2)
