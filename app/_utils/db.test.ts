@@ -46,6 +46,7 @@ import {
   pendingCount,
   setDefaultPrompt,
   updateAllPendingJobs,
+  updateCompletedJob,
   updateCompletedJobByJobId
 } from './db'
 
@@ -251,6 +252,88 @@ describe('completed images', () => {
 
 describe('gallery filters', () => {
   beforeEach(seedCompleted)
+
+  it('shares the first scan and only reads visible rows on subsequent filters', async () => {
+    const read = jest.fn((row) => row)
+    db.completed.hook('reading', read)
+    try {
+      await Promise.all([
+        countFilterCompleted(),
+        countFilterCompleted({ filterType: 'img2img' })
+      ])
+      expect(read).toHaveBeenCalledTimes(4)
+      read.mockClear()
+      const page = await fetchGalleryPage({
+        filterType: 'model',
+        model: 'Deliberate',
+        sort: 'new',
+        limit: 1,
+        offset: 1
+      })
+      expect(page.totalImages).toBe(2)
+      expect(jobIds(page.images)).toEqual(['b'])
+      expect(await countFilterCompleted({ filterType: 'upscaled' })).toBe(1)
+      expect(read).toHaveBeenCalledTimes(1)
+    } finally {
+      db.completed.hook('reading').unsubscribe(read)
+    }
+  })
+
+  it('discards the index on close even if a restored library reuses the same keys', async () => {
+    const { id } = await _getImageDetails('a')
+    expect(await countFilterCompleted()).toBe(2)
+    db.close()
+    await db.open()
+    // A native restore does not emit Dexie change events.
+    const transaction = db.backendDB().transaction('completed', 'readwrite')
+    transaction.objectStore('completed').put({
+      id,
+      jobId: 'restored',
+      timestamp: 100,
+      favorited: false
+    })
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve()
+      transaction.onabort = () => reject(transaction.error)
+    })
+    expect(jobIds(await filterCompletedJobs())).toEqual(['c'])
+  })
+
+  it('tracks only committed changes, including equal timestamps and replacements', async () => {
+    const { id } = await _getImageDetails('d')
+    expect(await countFilterCompleted()).toBe(2)
+    await updateCompletedJob(id, { favorited: true })
+    const added = await db.completed.add({
+      jobId: 'e',
+      timestamp: 400,
+      favorited: true
+    })
+    const reads = jest.spyOn(db.completed, 'bulkGet')
+    try {
+      expect(await countFilterCompleted()).toBe(4)
+      expect(reads).toHaveBeenCalledWith([id, added])
+    } finally {
+      reads.mockRestore()
+    }
+    expect(jobIds(await filterCompletedJobs())).toEqual(['e', 'd', 'c', 'a'])
+    await expect(
+      db.transaction('rw', db.completed, async () => {
+        await db.completed.delete(added)
+        throw new Error('abort')
+      })
+    ).rejects.toThrow('abort')
+    expect(await countFilterCompleted()).toBe(4)
+    await db.completed.bulkDelete([id, added])
+    expect(jobIds(await filterCompletedJobs())).toEqual(['c', 'a'])
+    await db.completed.clear()
+    await db.completed.add({
+      id,
+      jobId: 'replaced',
+      timestamp: 1,
+      favorited: true
+    })
+    expect(jobIds(await filterCompletedJobs())).toEqual(['replaced'])
+  })
 
   it.each([
     ['favorited', ['a', 'c']],

@@ -120,6 +120,10 @@ test('gallery loads thumbnails and a single count before fetching the viewer on 
   expect(details).toEqual([])
   expect(viewer).toEqual([])
 
+  await tile.hover()
+  await expect(page.getByRole('tooltip')).toContainText('gallery tile 999')
+  await page.locator('a[href="/artbot/image/tile-998"] img').hover()
+  await expect(page.getByRole('tooltip')).toContainText('gallery tile 998')
   await tile.click()
   const image = page.locator('#image-modal #image-src img').first()
   await expect(image).toHaveAttribute('alt', 'gallery tile 999')
@@ -137,14 +141,31 @@ test('gallery loads thumbnails and a single count before fetching the viewer on 
   await page.getByTitle('Filter images', { exact: true }).click()
   await page.getByRole('button', { name: 'Show upscaled' }).click()
   await expect(page.getByText(/Showing 1 - 50 of 100 upscaled/)).toBeVisible()
+  await page.evaluate(() => {
+    const app = window as any
+    app.galleryReads = 0
+    app._artbotDb.completed.hook('reading', (row: unknown) => {
+      app.galleryReads++
+      return row
+    })
+  })
   await page.keyboard.press('ArrowRight')
   await expect(page.locator('a[href="/artbot/image/tile-490"]')).toBeVisible()
+  expect(await page.evaluate(() => (window as any).galleryReads)).toBe(50)
   await page.getByTitle('Change layout').click()
   await page.getByRole('button', { name: 'Sort by Oldest' }).click()
   await expect(page.locator('a[href="/artbot/image/tile-500"]')).toBeVisible()
   await page.goBack()
   await expect(page.locator('a[href="/artbot/image/tile-490"]')).toBeVisible()
   expect(await page.evaluate(() => (window as any).galleryCounts)).toBe(2)
+
+  // A committed change should refresh the open page without navigation.
+  await page.evaluate(async () => {
+    const table = (window as any)._artbotDb.completed
+    await table.where('jobId').equals('tile-490').modify({ upscaled: false })
+  })
+  await expect(page.getByText(/Showing 51 - 99 of 99 upscaled/)).toBeVisible()
+  await expect(page.locator('a[href="/artbot/image/tile-490"]')).toHaveCount(0)
 })
 
 test('both layouts display saved data URLs and originals without a thumbnail', async ({
