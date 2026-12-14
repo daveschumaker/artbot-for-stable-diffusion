@@ -1,28 +1,37 @@
 /* eslint-disable @next/next/no-img-element */
-import React, { CSSProperties } from 'react'
-
+import React from 'react'
 import placeholderImage from '../../../public/placeholder.gif'
 import { previewSource } from 'app/_utils/imageData'
+import ImageSquare from 'app/_modules/ImageSquare'
 
+// Only preview fields cross this memo boundary. IndexedDB can return a new
+// object for the same image after a filter, selection or favorite change.
 function Image({
   alt,
   id,
-  imageJob,
+  preview,
+  width,
+  height,
   loading,
-  style
+  grid
 }: {
   alt: string
-  id?: string
-  loading?: 'eager' | 'lazy'
-  imageJob: {
-    thumbnail?: string
-    base64String: string
-    height?: number
-    width?: number
-  }
-  style?: CSSProperties
+  id: string
+  preview: string
+  width?: number
+  height?: number
+  loading: 'eager' | 'lazy'
+  grid: boolean
 }) {
-  const preview = imageJob.thumbnail || imageJob.base64String
+  if (grid) {
+    return (
+      <ImageSquare
+        id={id}
+        imageDetails={{ base64String: preview, prompt: alt }}
+        loading={loading}
+      />
+    )
+  }
 
   return (
     <img
@@ -30,9 +39,14 @@ function Image({
       loading={loading}
       src={preview ? previewSource(preview) : placeholderImage.src}
       id={id}
-      height={imageJob.height}
-      width={imageJob.width}
-      style={{ borderRadius: '4px', ...style }}
+      height={height}
+      width={width}
+      style={{
+        borderRadius: '4px',
+        display: 'block',
+        maxWidth: '300px',
+        width: '100%'
+      }}
     />
   )
 }

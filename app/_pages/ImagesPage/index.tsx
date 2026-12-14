@@ -3,28 +3,17 @@ import { libraryStorage } from 'app/_backup/platform'
 
 import { useSwipeable } from 'react-swipeable'
 import Head from 'next/head'
-import React, {
-  useCallback,
-  useEffect,
-  useMemo,
-  useReducer,
-  useState
-} from 'react'
-import { useSearchParams } from 'next/navigation'
+import React, { useCallback, useEffect, useReducer, useState } from 'react'
 import Link from 'next/link'
-import GalleryImageLink from 'app/_pages/ImagesPage/GalleryImageLink'
-import { Tooltip } from 'react-tooltip'
-import 'react-tooltip/dist/react-tooltip.css'
-import tooltipStyles from 'app/_components/TooltipComponent/tooltip.module.css'
-
+import GalleryTiles from './GalleryTiles'
+import useGalleryPage from './useGalleryPage'
 import useGalleryImageModal from 'app/_pages/ImagesPage/useGalleryImageModal'
 
 import PageTitle from 'app/_components/PageTitle'
-import { bulkDeleteImages, fetchGalleryPage } from 'app/_utils/db'
+import { bulkDeleteImages } from 'app/_utils/db'
 import { db } from 'app/_db/dexie'
 import { onGalleryChange, prepareGalleryFilters } from 'app/_db/galleryIndex'
 import { trackEvent } from 'app/_api/telemetry'
-import { useWindowSize } from 'app/_hooks/useWindowSize'
 import MenuButton from 'app/_components/MenuButton'
 import useComponentState from 'app/_hooks/useComponentState'
 import { showErrorToast } from 'app/_utils/notificationUtils'
@@ -32,14 +21,11 @@ import { useEffectOnce } from 'app/_hooks/useEffectOnce'
 import AppSettings from 'app/_data-models/AppSettings'
 import { useStore } from 'statery'
 import { appInfoStore } from 'app/_store/appStore'
-import isMobile from 'is-mobile'
 import { useModal } from '@ebay/nice-modal-react'
 import {
   IconCircleCheck,
   IconDotsVertical,
   IconFilter,
-  IconHeart,
-  IconInfoCircleFilled,
   IconTrash
 } from '@tabler/icons-react'
 import ConfirmationModal from 'app/_modules/ConfirmationModal'
@@ -51,69 +37,42 @@ import DropDownMenu, {
 } from 'app/_components/DropDownMenu/dropDownMenu'
 import DropDownMenuItem from 'app/_components/DropDownMenuItem'
 import TextButton from 'app/_components/TextButton'
-import MasonryLayout from 'app/_modules/MasonryLayout'
-import ImageSquare from 'app/_modules/ImageSquare'
 import Pagination from 'app/_components/Pagination'
-import Image from './Image'
 
-type GalleryImage = {
-  id: string
-  jobId: string
-  favorited: boolean
-  base64String: string
-  thumbnail?: string
-  prompt: string
-  sampler: string
-  models?: string[]
-}
-
-// The gallery reads IndexedDB. Query changes need history, but no server render.
-function galleryUrl(query: URLSearchParams) {
-  return query.size ? `?${query}` : window.location.pathname
-}
+const emptyImages: never[] = []
 
 const ImagesPage = () => {
   const confirmationModal = useModal(ConfirmationModal)
   const LIMIT = AppSettings.get('imagesPerPage') || 50
 
-  const searchParams = useSearchParams()
-  const size = useWindowSize()
   const { imageDetailsModalOpen: isImageModalOpen } = useStore(appInfoStore)
   const [savedSort] = useState(() => libraryStorage.getItem('imagePageSort'))
   const [initialLayout] = useState(() => libraryStorage.getItem('showLayout'))
-  const model = searchParams?.get('model') || ''
-  const filterMode = searchParams?.get('filter') || (model ? 'model' : 'all')
-  const sortMode = searchParams?.get('sort') || savedSort || 'new'
-  const requestedOffset = Number(searchParams?.get('offset'))
-  const offset =
-    Number.isSafeInteger(requestedOffset) && requestedOffset > 0
-      ? requestedOffset
-      : 0
   const [revision, refresh] = useReducer((n: number) => n + 1, 0)
   const showImageModal = useGalleryImageModal(refresh)
-  const pageQuery = useMemo(
-    () => ({
-      limit: LIMIT,
-      offset,
-      sort: sortMode,
-      filterType: filterMode,
-      model
-    }),
-    [LIMIT, offset, sortMode, filterMode, model]
-  )
+  const {
+    search,
+    navigate,
+    page,
+    loading: isLoading,
+    changingFilter,
+    displayed
+  } = useGalleryPage(LIMIT, savedSort, revision)
+  const { offset, sort: sortMode, filterType: filterMode, model } = displayed
+  const {
+    images = emptyImages,
+    totalImages = 0,
+    loadFailed = false
+  } = page ?? {}
+
   const [componentState, setComponentState] = useComponentState({
     deleteMode: false,
     deleteSelection: [],
     showDownloadModal: false,
     layoutMode: initialLayout || 'layout',
     showFilterMenu: false,
-    showLayoutMenu: false,
-    totalImages: 0,
-    images: [],
-    loadedQuery: null,
-    loadFailed: false
+    showLayoutMenu: false
   })
-  const isLoading = componentState.loadedQuery !== pageQuery
 
   useEffect(() => {
     // The viewer refreshes the gallery once on close.
@@ -132,41 +91,12 @@ const ImagesPage = () => {
     }
   }, [isImageModalOpen])
 
-  // One query per URL change. Ignore a late scan if the user has already
-  // changed filters or left the gallery.
   useEffect(() => {
-    let active = true
-    fetchGalleryPage(pageQuery)
-      .then(({ images, totalImages }) => {
-        if (!active) return
-        if (offset && offset >= totalImages) {
-          const query = new URLSearchParams(window.location.search)
-          const last = Math.max(0, Math.ceil(totalImages / LIMIT) - 1) * LIMIT
-          if (last) query.set('offset', String(last))
-          else query.delete('offset')
-          window.history.replaceState(null, '', galleryUrl(query))
-          return
-        }
-        setComponentState({
-          images,
-          totalImages,
-          loadedQuery: pageQuery,
-          loadFailed: false
-        })
-      })
-      .catch(() => {
-        if (!active) return
-        setComponentState({
-          loadedQuery: pageQuery,
-          loadFailed: true,
-          images: [],
-          totalImages: 0
-        })
-      })
-    return () => {
-      active = false
+    // A selection from a different filter could delete hidden images.
+    if (changingFilter && componentState.deleteMode) {
+      setComponentState({ deleteMode: false, deleteSelection: [] })
     }
-  }, [LIMIT, offset, pageQuery, revision, setComponentState])
+  }, [changingFilter, componentState.deleteMode, setComponentState])
 
   const handleDeleteImageClick = useCallback(async () => {
     await bulkDeleteImages(componentState.deleteSelection)
@@ -175,19 +105,19 @@ const ImagesPage = () => {
   }, [componentState.deleteSelection, confirmationModal, setComponentState])
 
   const changeFilter = (filter: string) => {
-    const query = new URLSearchParams(searchParams?.toString())
+    const query = new URLSearchParams(search)
     query.delete('model')
     query.delete('offset')
     if (filter === 'all') query.delete('filter')
     else query.set('filter', filter)
-    window.history.pushState(null, '', galleryUrl(query))
+    navigate(query)
   }
 
   const changeSort = (sort: 'new' | 'old') => {
     libraryStorage.setItem('imagePageSort', sort)
-    const query = new URLSearchParams(searchParams?.toString())
+    const query = new URLSearchParams(search)
     query.set('sort', sort)
-    window.history.pushState(null, '', galleryUrl(query))
+    navigate(query)
     trackEvent({
       event: 'MENU_CLICK',
       action: `sort_${sort}`,
@@ -199,20 +129,20 @@ const ImagesPage = () => {
   const handlePageClick = useCallback(
     (page: number) => {
       const next = (page - 1) * LIMIT
-      if (isImageModalOpen || next < 0 || next >= componentState.totalImages)
+      if (isLoading || isImageModalOpen || next < 0 || next >= totalImages)
         return
-      const query = new URLSearchParams(searchParams?.toString())
+      const query = new URLSearchParams(search)
       query.set('offset', String(next))
       window.scrollTo(0, 0)
-      window.history.pushState(null, '', galleryUrl(query))
+      navigate(query)
     },
-    [LIMIT, componentState.totalImages, isImageModalOpen, searchParams]
+    [LIMIT, totalImages, isLoading, isImageModalOpen, search, navigate]
   )
 
   const handleLoadMore = useCallback(
     (direction: 'prev' | 'next') => {
       const page = currentPage + (direction === 'prev' ? -1 : 1)
-      if (page < 1 || (page - 1) * LIMIT >= componentState.totalImages) return
+      if (isLoading || page < 1 || (page - 1) * LIMIT >= totalImages) return
       trackEvent({
         event: 'LOAD_MORE_IMAGES_CLICK',
         context: '/pages/images',
@@ -220,7 +150,7 @@ const ImagesPage = () => {
       })
       handlePageClick(page)
     },
-    [LIMIT, currentPage, componentState.totalImages, handlePageClick]
+    [LIMIT, currentPage, totalImages, isLoading, handlePageClick]
   )
 
   const handlers = useSwipeable({
@@ -238,26 +168,8 @@ const ImagesPage = () => {
     delta: 35
   })
 
-  let defaultStyle = `flex gap-y-3 mt-4 relative`
-
-  if (
-    componentState.layoutMode === 'grid' ||
-    componentState.layoutMode === 'layout'
-  ) {
-    defaultStyle += ` flex-wrap gap-x-3 justify-center md:justify-start`
-  } else {
-    defaultStyle += ` flex-col justify-center`
-  }
-
   const currentOffset = offset + 1
-  const maxOffset = Math.min(offset + LIMIT, componentState.totalImages)
-
-  let imageColumns = 2
-  if ((size?.width ?? 0) > 1280) {
-    imageColumns = 4
-  } else if ((size?.width ?? 0) > 800) {
-    imageColumns = 3
-  }
+  const maxOffset = Math.min(offset + LIMIT, totalImages)
 
   const handleImageClick = useCallback(
     (e: any, id: string, jobId: string) => {
@@ -276,16 +188,13 @@ const ImagesPage = () => {
         e.preventDefault()
         e.stopPropagation()
 
-        showImageModal({
-          images: componentState.images,
-          jobId
-        })
+        showImageModal({ images, jobId })
       }
     },
     [
       componentState.deleteMode,
       componentState.deleteSelection,
-      componentState.images,
+      images,
       setComponentState,
       showImageModal
     ]
@@ -301,7 +210,7 @@ const ImagesPage = () => {
     const imagesToDownload: Array<any> = []
 
     componentState.deleteSelection.forEach((id: number) => {
-      componentState.images.filter(async (image: any) => {
+      images.filter(async (image: any) => {
         if (image.id === id) {
           imagesToDownload.push(image)
         }
@@ -336,7 +245,7 @@ const ImagesPage = () => {
   const handleSelectAll = () => {
     let delArray: Array<string> = [...componentState.deleteSelection]
 
-    componentState.images.forEach((image: { id: string }) => {
+    images.forEach((image: { id: string }) => {
       if (delArray.indexOf(image.id) === -1) {
         delArray.push(image.id)
       }
@@ -351,8 +260,8 @@ const ImagesPage = () => {
     if (componentState.showFilterMenu) {
       setComponentState({ showFilterMenu: false })
     } else {
-      if (filterMode === 'all' && !isLoading && !componentState.loadFailed) {
-        prepareGalleryFilters(componentState.totalImages)
+      if (filterMode === 'all' && !isLoading && !loadFailed) {
+        prepareGalleryFilters(totalImages)
       }
       setComponentState({
         showFilterMenu: true,
@@ -363,6 +272,7 @@ const ImagesPage = () => {
 
   useEffect(() => {
     const handleKeyPress = (e: KeyboardEvent) => {
+      if (isLoading) return
       if (componentState.deleteMode && e.key === 'Escape') {
         setComponentState({
           deleteMode: false,
@@ -397,6 +307,7 @@ const ImagesPage = () => {
     handleDeleteImageClick,
     handleLoadMore,
     isImageModalOpen,
+    isLoading,
     setComponentState
   ])
 
@@ -409,7 +320,7 @@ const ImagesPage = () => {
 
   const countDescriptor = () => {
     const descriptorMap = {
-      model: `"${searchParams?.get('model') || ''}" `,
+      model: `"${model}" `,
       favorited: 'favorite ',
       unfavorited: 'unfavorited ',
       upscaled: 'upscaled ',
@@ -421,76 +332,18 @@ const ImagesPage = () => {
     return descriptorMap[filterMode as keyof typeof descriptorMap]
   }
 
-  const grid = componentState.layoutMode === 'grid'
-  const showTooltips = !isMobile()
-  const visibleImages: GalleryImage[] = isLoading ? [] : componentState.images
-  const tiles = visibleImages.map((image, index) => {
-    const selected =
-      componentState.deleteMode &&
-      componentState.deleteSelection.includes(image.id)
-    const loading = index < 4 ? 'eager' : 'lazy'
-    return (
-      <div key={image.jobId} className="relative" data-gallery-index={index}>
-        <GalleryImageLink
-          href={`/image/${image.jobId}`}
-          selecting={componentState.deleteMode}
-          onClick={(e) => handleImageClick(e, image.id, image.jobId)}
-          tabIndex={0}
-        >
-          {grid ? (
-            <>
-              {showTooltips && (
-                <IconInfoCircleFilled
-                  className="ml-1 text-teal-500"
-                  size={20}
-                />
-              )}
-              <ImageSquare
-                id={'image_' + image.id}
-                imageDetails={image}
-                loading={loading}
-              />
-            </>
-          ) : (
-            <Image
-              id={'image_' + image.id}
-              imageJob={image}
-              loading={loading}
-              style={{
-                borderRadius: '4px',
-                display: 'block',
-                maxWidth: '300px',
-                width: '100%'
-              }}
-              alt={image.prompt}
-            />
-          )}
-          {selected && (
-            <div className="absolute inset-0 bg-[gray] opacity-60" />
-          )}
-          {componentState.deleteMode && (
-            <IconCircleCheck
-              className="absolute bottom-1 right-1"
-              fill={selected ? 'blue' : 'none'}
-              stroke={selected ? 'white' : undefined}
-            />
-          )}
-          {image.favorited && (
-            <IconHeart
-              className="absolute right-1 top-1"
-              fill="#14B8A6"
-              width={1}
-              size={32}
-            />
-          )}
-        </GalleryImageLink>
-      </div>
-    )
-  })
+  const pagination = totalImages > LIMIT && (
+    <Pagination
+      currentPage={currentPage}
+      totalCount={totalImages}
+      pageSize={LIMIT}
+      onPageChange={handlePageClick}
+    />
+  )
 
   return (
     <div className="relative" {...handlers}>
-      {componentState.deleteMode && (
+      {componentState.deleteMode && !isLoading && (
         <FloatingActionButton
           onClick={() => {
             if (componentState.deleteSelection.length > 0) {
@@ -537,23 +390,25 @@ const ImagesPage = () => {
           <PageTitle>Your images</PageTitle>
         </div>
         <div className="flex flex-row justify-end w-1/2 items-start h-[38px] relative gap-2">
-          <MenuButton
-            active={componentState.deleteMode}
-            title="Select Images"
-            onClick={() => {
-              if (componentState.deleteMode) {
-                setComponentState({ deleteMode: false, deleteSelection: [] })
-              } else {
-                setComponentState({
-                  deleteMode: true,
-                  showFilterMenu: false,
-                  showLayoutMenu: false
-                })
-              }
-            }}
-          >
-            <IconCircleCheck size={24} />
-          </MenuButton>
+          <div inert={isLoading}>
+            <MenuButton
+              active={componentState.deleteMode}
+              title="Select Images"
+              onClick={() => {
+                if (componentState.deleteMode) {
+                  setComponentState({ deleteMode: false, deleteSelection: [] })
+                } else {
+                  setComponentState({
+                    deleteMode: true,
+                    showFilterMenu: false,
+                    showLayoutMenu: false
+                  })
+                }
+              }}
+            >
+              <IconCircleCheck size={24} />
+            </MenuButton>
+          </div>
           <div className="relative">
             <MenuButton
               active={componentState.showFilterMenu}
@@ -667,76 +522,80 @@ const ImagesPage = () => {
         cache and are not stored on a remote server. Clearing your cache will{' '}
         <strong>delete</strong> all images.
       </div>
-      <div className="flex flex-row justify-between w-full">
-        {!isLoading &&
-          !componentState.deleteMode &&
-          componentState.totalImages > 0 && (
+      {page && isLoading && (
+        <span role="status" className="sr-only">
+          Updating images…
+        </span>
+      )}
+      <div aria-busy={isLoading} inert={isLoading}>
+        <div className="flex flex-row justify-between w-full">
+          {!componentState.deleteMode && totalImages > 0 && (
             <div className="mb-2 text-sm text-teal-500">
               Showing {currentOffset} - {maxOffset} of{' '}
-              <strong>{componentState.totalImages}</strong> {countDescriptor()}
+              <strong>{totalImages}</strong> {countDescriptor()}
               images {sortMode === 'new' && `(↓ newest)`}
               {sortMode === 'old' && `(↓ oldest)`}
             </div>
           )}
-        {componentState.deleteMode && (
-          <>
-            <div className="mb-2 text-sm text-teal-500">
-              selected ({componentState.deleteSelection.length})
-            </div>
-            <div className="flex max-w-[240px] flex-wrap justify-end gap-x-2 gap-y-1 sm:max-w-full">
-              <TextButton
-                onClick={() => {
-                  setComponentState({ deleteMode: false, deleteSelection: [] })
-                }}
-                tabIndex={0}
-              >
-                cancel
-              </TextButton>
-              <TextButton
-                onClick={() => {
-                  handleSelectAll()
-                }}
-                tabIndex={0}
-              >
-                select all
-              </TextButton>
-              <TextButton onClick={handleDownloadClick} tabIndex={0}>
-                download
-              </TextButton>
-              <TextButton
-                color="red"
-                onClick={() => {
-                  if (componentState.deleteSelection.length > 0) {
-                    confirmationModal.show({
-                      multiImage: componentState.deleteSelection.length > 1,
-                      onConfirmClick: handleDeleteImageClick,
-                      closeModal: () => {
-                        setComponentState({
-                          deleteMode: false,
-                          deleteSelection: []
-                        })
-                      }
+          {componentState.deleteMode && (
+            <>
+              <div className="mb-2 text-sm text-teal-500">
+                selected ({componentState.deleteSelection.length})
+              </div>
+              <div className="flex max-w-[240px] flex-wrap justify-end gap-x-2 gap-y-1 sm:max-w-full">
+                <TextButton
+                  onClick={() => {
+                    setComponentState({
+                      deleteMode: false,
+                      deleteSelection: []
                     })
-                  }
-                }}
-                tabIndex={0}
-              >
-                delete
-              </TextButton>
-            </div>
-          </>
-        )}
-      </div>
-      {!isLoading && componentState.loadFailed && (
-        <div role="alert">
-          Unable to load your images.{' '}
-          <button onClick={refresh}>Try again</button>
+                  }}
+                  tabIndex={0}
+                >
+                  cancel
+                </TextButton>
+                <TextButton
+                  onClick={() => {
+                    handleSelectAll()
+                  }}
+                  tabIndex={0}
+                >
+                  select all
+                </TextButton>
+                <TextButton onClick={handleDownloadClick} tabIndex={0}>
+                  download
+                </TextButton>
+                <TextButton
+                  color="red"
+                  onClick={() => {
+                    if (componentState.deleteSelection.length > 0) {
+                      confirmationModal.show({
+                        multiImage: componentState.deleteSelection.length > 1,
+                        onConfirmClick: handleDeleteImageClick,
+                        closeModal: () => {
+                          setComponentState({
+                            deleteMode: false,
+                            deleteSelection: []
+                          })
+                        }
+                      })
+                    }
+                  }}
+                  tabIndex={0}
+                >
+                  delete
+                </TextButton>
+              </div>
+            </>
+          )}
         </div>
-      )}
-      {!isLoading &&
-        !componentState.loadFailed &&
-        componentState.images.length === 0 &&
-        filterMode !== 'all' && (
+        {loadFailed && (
+          <div role="alert">
+            Unable to load your images.{' '}
+            <button onClick={refresh}>Try again</button>
+          </div>
+        )}
+        {page && !loadFailed && images.length === 0 && filterMode !== 'all' && (
           <div className="mt-2 mb-2">
             No {countDescriptor()} images found for this filter.{' '}
             <Link
@@ -754,10 +613,7 @@ const ImagesPage = () => {
             </Link>
           </div>
         )}
-      {!isLoading &&
-        !componentState.loadFailed &&
-        componentState.images.length === 0 &&
-        filterMode === 'all' && (
+        {page && !loadFailed && images.length === 0 && filterMode === 'all' && (
           <div className="mt-2 mb-2">
             You haven&apos;t created any images yet.{' '}
             <Link href="/" className="text-cyan-400">
@@ -766,60 +622,22 @@ const ImagesPage = () => {
           </div>
         )}
 
-      {isLoading && (
-        <div style={{ height: '100vh' }}>
-          <SpinnerV2 />
-        </div>
-      )}
-
-      {!isLoading && componentState.totalImages > LIMIT && (
-        <Pagination
-          currentPage={currentPage}
-          totalCount={componentState.totalImages}
-          pageSize={LIMIT}
-          onPageChange={handlePageClick}
-        />
-      )}
-
-      <div className={defaultStyle}>
-        {grid ? (
-          tiles
-        ) : (
-          <MasonryLayout columns={imageColumns} gap={8}>
-            {tiles}
-          </MasonryLayout>
+        {!page && (
+          <div style={{ height: '100vh' }}>
+            <SpinnerV2 />
+          </div>
         )}
-      </div>
-      {showTooltips && tiles.length > 0 && (
-        <Tooltip
-          anchorSelect="[data-gallery-index]"
-          className={tooltipStyles['tooltip-wrapper']}
-          place="bottom"
-          render={({ activeAnchor }) => {
-            const image =
-              visibleImages[Number(activeAnchor?.dataset.galleryIndex)]
-            if (!image) return null
-            return (
-              <div
-                className={`${tooltipStyles.tooltip} font-mono text-xs break-words`}
-              >
-                <div className="mb-2">{image.prompt}</div>
-                {image.models && <div>Model: {image.models[0]}</div>}
-                <div>Sampler: {image.sampler}</div>
-              </div>
-            )
-          }}
-        />
-      )}
 
-      {!isLoading && componentState.totalImages > LIMIT && (
-        <Pagination
-          currentPage={currentPage}
-          totalCount={componentState.totalImages}
-          pageSize={LIMIT}
-          onPageChange={handlePageClick}
+        {pagination}
+        <GalleryTiles
+          images={images}
+          grid={componentState.layoutMode === 'grid'}
+          selecting={componentState.deleteMode}
+          selection={componentState.deleteSelection}
+          onImageClick={handleImageClick}
         />
-      )}
+        {pagination}
+      </div>
     </div>
   )
 }

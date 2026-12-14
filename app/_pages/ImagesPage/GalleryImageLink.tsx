@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import { basePath } from 'BASE_PATH'
 import type { MouseEventHandler, ReactNode } from 'react'
 
 interface Props {
@@ -22,9 +22,11 @@ export default function GalleryImageLink({
       </div>
     )
   }
+  // A normal click opens the viewer. Keep a native link for new tabs and
+  // copying URLs without subscribing every tile to router updates.
   return (
-    <Link href={href} prefetch={false} {...props}>
+    <a href={basePath + href} {...props}>
       {children}
-    </Link>
+    </a>
   )
 }
