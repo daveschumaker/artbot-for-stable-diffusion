@@ -1,9 +1,11 @@
-import Dexie, { type ObservabilitySet, RangeSet } from 'dexie'
+import Dexie, { cmp, type ObservabilitySet, RangeSet } from 'dexie'
 import { SourceProcessing } from 'app/_utils/promptUtils'
 import { db, type MySubClassedDexie } from './dexie'
 
 // Never keep prompts, masks, thumbnails or originals in the session index.
 function metadata(row: {
+  id: number
+  timestamp: number
   models?: string[]
   model?: string
   favorited?: boolean
@@ -14,6 +16,8 @@ function metadata(row: {
 }) {
   const processing = row.source_processing
   return {
+    id: row.id,
+    timestamp: row.timestamp,
     models: row.models,
     model: row.model,
     favorited: row.favorited === true,
@@ -63,7 +67,7 @@ const chunkSize = 32
 
 class GalleryIndex {
   private entries = new Map<number, Metadata>()
-  private ordered: number[] = []
+  private ordered: Metadata[] = []
   private dirty = new Set<number>()
   private rebuild = true
   private pending?: Promise<void>
@@ -113,8 +117,18 @@ class GalleryIndex {
         }
       }
     }
-    // Preserve the native timestamp index order, including ties and legacy rows.
-    this.ordered = await table.orderBy('timestamp').primaryKeys()
+    // Match IndexedDB's timestamp index without another full key read on
+    // every favorite change. Records without an indexable key are omitted.
+    this.ordered = Array.from(this.entries.values())
+      .filter(({ timestamp }) => {
+        if (typeof timestamp === 'number') return !Number.isNaN(timestamp)
+        try {
+          return indexedDB.cmp(timestamp, timestamp) === 0
+        } catch {
+          return false
+        }
+      })
+      .sort((a, b) => cmp(a.timestamp, b.timestamp) || cmp(a.id, b.id))
   }
 
   async matchingKeys(filter: string, model: string) {
@@ -130,10 +144,9 @@ class GalleryIndex {
         })
       await this.pending
     }
-    return this.ordered.filter((id) => {
-      const entry = this.entries.get(id)
-      return entry && matches(entry, filter, model)
-    })
+    return this.ordered
+      .filter((entry) => matches(entry, filter, model))
+      .map((entry) => entry.id)
   }
 }
 
