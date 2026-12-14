@@ -4,7 +4,7 @@ import styles from './component.module.css'
 import OptionsRow from 'app/_modules/AdvancedOptionsPanelV2/OptionsRow'
 import OptionsRowLabel from 'app/_modules/AdvancedOptionsPanelV2/OptionsRowLabel'
 import FlexRow from 'app/_components/FlexRow'
-import Select from 'app/_components/Select'
+import { OptionSelect } from 'app/_modules/AdvancedOptionsPanelV2/OptionSelect'
 import Input from 'app/_components/Input'
 
 export default function WorkflowOptions() {
@@ -35,23 +35,16 @@ export default function WorkflowOptions() {
         <OptionsRow style={{ marginBottom: '8px' }}>
           <OptionsRowLabel>Type</OptionsRowLabel>
           <FlexRow gap={4} style={{ position: 'relative' }}>
-            <>
-              <Select
-                options={dropdownOptions}
-                onChange={(obj: { value: string; label: string }) => {
-                  if (obj.value === '') {
-                    setInput({ workflow: '', extra_texts: null })
-                  } else {
-                    setInput({ workflow: obj.value })
-                  }
-                }}
-                value={
-                  dropdownOptions.filter(
-                    (option) => option.value === input.workflow
-                  )[0]
-                }
-              />
-            </>
+            <OptionSelect
+              label="Workflow type"
+              options={dropdownOptions}
+              onChange={(workflow) =>
+                setInput(
+                  workflow ? { workflow } : { workflow, extra_texts: null }
+                )
+              }
+              value={input.workflow}
+            />
           </FlexRow>
         </OptionsRow>
         {input.workflow === 'qr_code' && (

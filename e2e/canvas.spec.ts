@@ -356,8 +356,8 @@ test.describe('the draw page', () => {
     await expect(page).toHaveURL(/\/create\?drawing=true/)
     // A drawing loads with the fallback model, which works for img2img.
     await expect(
-      page.locator('div[class*="-control"]', { hasText: FALLBACK_MODEL })
-    ).toBeVisible()
+      page.getByRole('button', { name: 'Image model', exact: true })
+    ).toContainText(FALLBACK_MODEL)
     await page.getByPlaceholder('Describe your image').fill('a drawing')
     await page.getByTitle('Create new image').first().click()
 

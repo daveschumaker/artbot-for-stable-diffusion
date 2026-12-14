@@ -1,0 +1,41 @@
+.field {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  padding: 0 8px;
+  background: var(--input-background);
+  color: var(--input-text);
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font-size: 16px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.field:disabled {
+  cursor: default;
+}
+
+.field[aria-haspopup] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.field span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.field svg {
+  flex: none;
+}
+
+@media (min-width: 800px) {
+  .field {
+    height: 32px;
+    font-size: 14px;
+  }
+}

@@ -1,13 +1,15 @@
 import { IconSettings } from '@tabler/icons-react'
 import FlexRow from 'app/_components/FlexRow'
-import Select from 'app/_components/Select'
+import {
+  OptionSelect,
+  SearchableSelect
+} from 'app/_modules/AdvancedOptionsPanelV2/OptionSelect'
 import DropdownOptions from 'app/_modules/DropdownOptions'
 import { Button } from 'app/_components/Button'
 import Checkbox from 'app/_components/Checkbox'
 import Samplers from 'app/_data-models/Samplers'
 import { useState } from 'react'
 import { SourceProcessing } from '_types/horde'
-import { Value } from '_types'
 import { useInputOptions } from 'app/_modules/InputProvider/context'
 import DefaultPromptInput from 'app/_data-models/DefaultPromptInput'
 import styles from './selectSampler.module.css'
@@ -29,8 +31,9 @@ export default function SelectSampler({
   const { input, setInput } = useInputOptions()
   const [showDropdown, setShowDropdown] = useState(false)
 
-  const multiSamplerOptions = input?.multiSamplers.map((value) => {
-    return { value, label: value }
+  const options = Samplers.dropdownOptions({
+    model: input.models[0],
+    isImg2Img: input.source_image
   })
 
   return (
@@ -44,35 +47,31 @@ export default function SelectSampler({
           </div>
         ) : (
           <>
-            <Select
-              isDisabled={input.useAllSamplers}
-              options={Samplers.dropdownOptions({
-                model: input.models[0],
-                isImg2Img: input.source_image
-              })}
-              onChange={(obj: SamplerOption | SamplerOption[]) => {
-                // isMulti mirrors input.useMultiSamplers, so react-select
-                // passes an array exactly when useMultiSamplers is set.
-                if (input.useMultiSamplers) {
-                  const updateObject = (obj as SamplerOption[]).map(
-                    (sampler) => sampler.value
-                  )
-                  setInput({ multiSamplers: updateObject })
-                } else {
-                  setInput({ sampler: (obj as SamplerOption).value })
+            {input.useMultiSamplers ? (
+              <SearchableSelect
+                label="Samplers"
+                isMulti
+                options={options}
+                value={input.multiSamplers.map(Samplers.dropdownValue)}
+                onChange={(selected: SamplerOption[]) =>
+                  setInput({
+                    multiSamplers: selected.map(({ value }) => value)
+                  })
                 }
-              }}
-              isMulti={input.useMultiSamplers}
-              value={
-                input.useMultiSamplers
-                  ? // A multi-select takes an array. The shared Select `value`
-                    // prop is typed as a single Value (see _types/index.ts).
-                    (multiSamplerOptions as unknown as Value)
-                  : input.useAllSamplers
-                    ? { label: 'Use all samplers', value: '' }
-                    : Samplers.dropdownValue(input.sampler)
-              }
-            />
+              />
+            ) : (
+              <OptionSelect
+                label="Sampler"
+                disabled={input.useAllSamplers}
+                options={
+                  input.useAllSamplers
+                    ? [{ label: 'Use all samplers', value: '' }]
+                    : options
+                }
+                value={input.useAllSamplers ? '' : input.sampler}
+                onChange={(sampler) => setInput({ sampler })}
+              />
+            )}
             {showDropdown && (
               <DropdownOptions
                 handleClose={() => setShowDropdown(false)}
@@ -120,6 +119,7 @@ export default function SelectSampler({
         {!hideOptions && (
           <Button
             className={styles['settings-btn']}
+            aria-label="Sampler options"
             onClick={() => setShowDropdown(true)}
           >
             <IconSettings stroke={1.5} />

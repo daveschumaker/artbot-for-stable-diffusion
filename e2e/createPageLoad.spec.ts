@@ -3,7 +3,7 @@
  * wait until restoration so their saved settings cannot overwrite new edits.
  */
 import { expect, test } from '@playwright/test'
-import { mockBackend } from './helpers'
+import { mockBackend, MODEL } from './helpers'
 
 test.describe.configure({ retries: 0 })
 
@@ -31,6 +31,7 @@ for (const clear of [false, true]) {
     clear ? 'clearing' : 'typing'
   } preserves the other saved settings and offers undo`, async ({ page }) => {
     await mockBackend(page)
+    await page.setViewportSize({ width: clear ? 390 : 1400, height: 900 })
     await page.goto('/artbot/settings')
     await page.waitForFunction(() => !!(window as any)._artbotDb?.settings)
     await page.evaluate(async () => {
@@ -41,6 +42,10 @@ for (const clear of [false, true]) {
           prompt: 'old draft',
           negative: 'fog',
           numImages: 6,
+          sampler: 'k_euler',
+          orientationType: 'portrait',
+          width: 512,
+          height: 768,
           models: ['Deliberate']
         }
       })
@@ -55,8 +60,23 @@ for (const clear of [false, true]) {
     })
     const prompt = page.getByPlaceholder('Describe your image')
     const submit = page.getByTitle('Create new image').first()
+    const sampler = page.getByLabel('Sampler', { exact: true })
+    const orientation = page.getByLabel('Image orientation', { exact: true })
+    const model = page.getByRole('button', { name: 'Image model', exact: true })
+    const workflow = page.getByLabel('Workflow type')
+    // A restored prompt may add an undo button above the panel.
+    const panelHeight = async () =>
+      (await workflow.boundingBox())!.y - (await sampler.boundingBox())!.y
+    let initialHeight: number
     try {
       await page.goto('/artbot/create', { waitUntil: 'commit' })
+      await expect(sampler).toBeDisabled()
+      await expect(model).toBeDisabled()
+      await expect(model).toContainText(MODEL)
+      await expect(orientation).toBeDisabled()
+      await expect(workflow).toBeDisabled()
+      await expect(page.getByTitle('Insert random seed')).toBeVisible()
+      initialHeight = await panelHeight()
       await prompt.fill('new draft')
       if (clear) await prompt.fill('')
       await expect(submit).toBeDisabled()
@@ -64,6 +84,11 @@ for (const clear of [false, true]) {
       release()
     }
     await expect(submit).toBeEnabled({ timeout: 30000 })
+    await expect(model).toBeEnabled()
+    await expect(model).toContainText('Deliberate')
+    await expect(sampler).toHaveValue('k_euler')
+    await expect(orientation).toHaveValue('portrait')
+    expect(await panelHeight()).toBeCloseTo(initialHeight, 0)
     const expected = clear ? '' : 'new draft'
     await expect(prompt).toHaveValue(expected)
     await expect(
@@ -78,6 +103,8 @@ for (const clear of [false, true]) {
       prompt: expected,
       negative: 'fog',
       numImages: 6,
+      sampler: 'k_euler',
+      orientationType: 'portrait',
       models: ['Deliberate']
     })
     await page.getByRole('button', { name: 'Restore saved prompt' }).click()
@@ -87,6 +114,75 @@ for (const clear of [false, true]) {
       .toMatchObject({ prompt: 'old draft', numImages: 6 })
   })
 }
+
+test('only opening a searchable picker downloads react-select and a slow download respects focus', async ({
+  page
+}) => {
+  await mockBackend(page)
+  let downloads = 0
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/_next/static/chunks/*.js*', async (route) => {
+    const response = await route.fetch()
+    if ((await response.text()).includes('menu-list--is-multi')) {
+      downloads++
+      await gate
+    }
+    await route.fulfill({ response })
+  })
+  const model = page.getByRole('button', { name: 'Image model', exact: true })
+  const prompt = page.getByPlaceholder('Describe your image')
+  try {
+    await page.goto('/artbot/create', { waitUntil: 'domcontentloaded' })
+    await page.getByLabel('Sampler', { exact: true }).selectOption('k_euler')
+    await page.getByLabel('Image orientation').selectOption('landscape')
+    await page.getByLabel('Workflow type').selectOption('qr_code')
+    await page.getByPlaceholder('URL or string to embed in QR code').fill('art')
+    await page.getByLabel('Workflow type').selectOption('')
+    expect(downloads).toBe(0)
+    await model.click()
+    await expect.poll(() => downloads).toBe(1)
+    await prompt.fill('keep editing')
+  } finally {
+    release()
+  }
+  await expect(model).toHaveAttribute('aria-busy', 'false')
+  await expect(prompt).toBeFocused()
+  await model.press('ArrowDown')
+  const search = page.getByRole('combobox', { name: 'Image model' })
+  await expect(search).toBeFocused()
+  await search.fill('delib')
+  await page.getByRole('option', { name: /^Deliberate \(/ }).click()
+  await page.getByRole('button', { name: 'Sampler options' }).click()
+  await page.getByRole('checkbox', { name: 'Use multiple samplers?' }).click()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Samplers', exact: true }).click()
+  await page.getByRole('option', { name: 'k_euler', exact: true }).click()
+  // Touch-capable browsers can blur the picker after a selection.
+  await page.getByRole('combobox', { name: 'Samplers' }).fill('heun')
+  await page.getByRole('option', { name: 'k_heun', exact: true }).click()
+  await page.keyboard.press('Escape')
+  expect(downloads).toBe(1)
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const settings = (window as any)._artbotDb.settings
+        return (await settings.where('name').equals('promptInput').first())
+          ?.setting
+      })
+    )
+    .toMatchObject({
+      prompt: 'keep editing',
+      sampler: 'k_euler',
+      multiSamplers: ['k_euler', 'k_heun'],
+      models: ['Deliberate'],
+      workflow: '',
+      extra_texts: null,
+      orientationType: 'landscape'
+    })
+})
 
 test('one draft read on startup and no reload when switching image panels', async ({
   page

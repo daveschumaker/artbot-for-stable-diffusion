@@ -10,7 +10,7 @@ import {
 
 import Section from 'app/_components/Section'
 import SubSectionTitle from 'app/_components/SubSectionTitle'
-import Select from 'app/_components/Select'
+import { OptionSelect } from 'app/_modules/AdvancedOptionsPanelV2/OptionSelect'
 import { Button } from 'app/_components/Button'
 import useWorkerDetails from 'app/_hooks/useWorkerDetails'
 import FlexRow from 'app/_components/FlexRow'
@@ -25,7 +25,10 @@ import { useBaselineDetails } from './hooks/useBaselineDetails'
 import { useAspectRatio } from './hooks/useAspectRatio'
 import { MIN_IMAGE_WIDTH } from '_constants'
 import AspectRatioToggler from './AspectRatioToggler'
-import { useInputOptions } from 'app/_modules/InputProvider/context'
+import {
+  useInputOptions,
+  useInputReady
+} from 'app/_modules/InputProvider/context'
 import styles from './imageOrientation.module.css'
 import OptionsRow from 'app/_modules/AdvancedOptionsPanelV2/OptionsRow'
 import OptionsRowLabel from 'app/_modules/AdvancedOptionsPanelV2/OptionsRowLabel'
@@ -35,6 +38,7 @@ const STEP_LENGTH = 64
 
 const ImageOrientationOptions = () => {
   const { input, setInput } = useInputOptions()
+  const ready = useInputReady()
 
   const { imageMinSize, imageMaxSize } = useImageConstraints()
   const { baseline, baselineLoaded, setBaselineLoaded } = useBaselineDetails(
@@ -96,7 +100,7 @@ const ImageOrientationOptions = () => {
       return { newWidth, newHeight }
     }
 
-    if (!baselineLoaded && baseline) {
+    if (ready && !baselineLoaded && baseline) {
       if (baseline === 'stable_diffusion_xl') {
         const { newHeight, newWidth } = scaleProportionally(
           input.height,
@@ -119,6 +123,7 @@ const ImageOrientationOptions = () => {
     input.height,
     input.models,
     input.width,
+    ready,
     setBaselineLoaded,
     setInput
   ])
@@ -196,12 +201,6 @@ const ImageOrientationOptions = () => {
     ]
   )
 
-  const orientationValue = ImageOrientation.dropdownOptions({
-    baseline
-  }).filter((option: any) => {
-    return input.orientationType === option.value
-  })[0]
-
   const totalPixels = input.height * input.width
 
   // Lock aspect ratio on initial run if orientation type is not custom
@@ -212,15 +211,14 @@ const ImageOrientationOptions = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keepAspectRatio])
 
-  // When this component first mounts, keep aspect ratio locked
-  // if source image is present.
+  // The initial render precedes draft restoration, including the source image.
   useEffect(() => {
-    if (input.source_image) {
+    if (ready && input.source_image) {
       toggleKeepAspectRatio(true)
     }
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [ready])
 
   return (
     <OptionsRow>
@@ -240,13 +238,11 @@ const ImageOrientationOptions = () => {
           justifyContent: 'flex-end'
         }}
       >
-        <Select
+        <OptionSelect
+          label="Image orientation"
           options={ImageOrientation.dropdownOptions({ baseline })}
-          onChange={(obj: { value: string; label: string }) => {
-            handleOrientationSelect(obj.value)
-          }}
-          value={orientationValue}
-          isSearchable={false}
+          onChange={handleOrientationSelect}
+          value={input.orientationType}
         />
         <div style={{ fontSize: '12px' }}>
           {input.width}&nbsp;w&nbsp;x&nbsp;{input.height}&nbsp;h
