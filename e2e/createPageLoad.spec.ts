@@ -3,7 +3,7 @@
  * wait until restoration so their saved settings cannot overwrite new edits.
  */
 import { expect, test } from '@playwright/test'
-import { mockBackend, MODEL } from './helpers'
+import { expectSavedPrompt, mockBackend, MODEL } from './helpers'
 
 test.describe.configure({ retries: 0 })
 
@@ -217,11 +217,7 @@ test('one draft read on startup and no reload when switching image panels', asyn
   expect(await page.evaluate(() => (window as any).startupReads)).toBe(1)
   // The first autosave also looks up the row id. Wait for that write before
   // counting subsequent reads, then simulate an older draft in storage.
-  await page.waitForFunction(async () => {
-    const settings = (window as any)._artbotDb.settings
-    const row = await settings.where('name').equals('promptInput').first()
-    return row?.setting.prompt === 'a new draft'
-  })
+  await expectSavedPrompt(page, 'a new draft')
   await page.evaluate(async () => {
     const settings = (window as any)._artbotDb.settings
     await settings.where('name').equals('promptInput').modify({
@@ -247,11 +243,7 @@ test('returning to Create restores the latest draft before mounting the sidebar'
   await sidebar.waitFor()
   const prompt = page.getByPlaceholder('Describe your image')
   await prompt.fill('before leaving')
-  await page.waitForFunction(async () => {
-    const settings = (window as any)._artbotDb.settings
-    const row = await settings.where('name').equals('promptInput').first()
-    return row?.setting.prompt === 'before leaving'
-  })
+  await expectSavedPrompt(page, 'before leaving')
   const header = page.locator('header')
   await header
     .getByRole('link', { name: 'Settings', exact: true })

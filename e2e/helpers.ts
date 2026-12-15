@@ -188,6 +188,20 @@ export const finishFixtureSetup = async (page: Page) => {
   if (!firefox) await page.waitForLoadState('networkidle')
 }
 
+// waitForFunction treats an async predicate's Promise as truthy on the first
+// attempt. Poll the resolved IndexedDB value before simulating another edit.
+export const expectSavedPrompt = async (page: Page, prompt: string) => {
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const settings = (window as any)._artbotDb?.settings
+        const row = await settings?.where('name').equals('promptInput').first()
+        return row?.setting.prompt
+      })
+    )
+    .toBe(prompt)
+}
+
 export const expectImageToDisplay = async (page: Page, prompt: string) => {
   const image = page.getByAltText(prompt).first()
   await expect(image).toBeVisible()
