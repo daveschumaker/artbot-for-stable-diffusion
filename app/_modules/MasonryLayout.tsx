@@ -7,8 +7,7 @@ function subscribe(resize: () => void) {
   return () => window.removeEventListener('resize', resize)
 }
 
-function columnCount() {
-  const width = window.innerWidth
+export function masonryColumns(width: number) {
   if (width > 1900) return 7
   if (width > 1700) return 6
   if (width > 1500) return 5
@@ -17,11 +16,15 @@ function columnCount() {
   return 2
 }
 
+const columnCount = () => masonryColumns(window.innerWidth)
+
 export default function MasonryLayout({
   children,
+  maxColumnWidth,
   gap = 20
 }: {
   children: ReactElement[]
+  maxColumnWidth?: number
   gap?: number
 }) {
   // The client-mounted gallery can render immediately. Only crossing a
@@ -39,7 +42,15 @@ export default function MasonryLayout({
   })
 
   return (
-    <div style={{ display: 'flex' }}>
+    <div
+      style={{
+        display: 'flex',
+        width: maxColumnWidth ? '100%' : undefined,
+        maxWidth: maxColumnWidth
+          ? columns * maxColumnWidth + (columns - 1) * gap
+          : undefined
+      }}
+    >
       {groups.map((group, i) => (
         <div
           style={{ marginLeft: i > 0 ? gap : 0, flex: 1 }}
