@@ -1,16 +1,20 @@
 # Known Issues and Upgrade Plan
 
-Last updated: 2026-11-11
+Last updated: 2026-12-15
 
 Open items only. Finished work is in the git history.
 
 ## Suggested order
 
-Continue the v2 interface work (F2). The framework upgrade has landed, so
-real batching (F1) can also proceed.
+Verify batch recovery and rollback before release, then continue the v2
+interface work (F2).
 
 ## Before release
 
+- [ ] Verify [installed-app batch recovery](docs/pwa-regression.md) and
+      [rollback with the Pending reader patch](docs/upgrade-regression.md)
+      on disposable copies. Finish or cancel active batches and let completed
+      images save before switching to a build without batch support.
 - [ ] **R1. Date the CHANGELOG entry.** The upgrade entry at the top of
       `CHANGELOG.md` is dated 2026.11.11. Change the heading to the release
       date. Each date must appear only once, since it's the entry's link.
@@ -76,46 +80,6 @@ real batching (F1) can also proceed.
 
 ## Features
 
-- [ ] **F1. Real batching.**
-  - Today v1 sends `n: 1` (`app/_data-models/ImageParamsForApi.ts:168`), and
-    `app/_utils/pendingUtils.ts` makes one pending row per image (up to
-    `MAX_IMAGES_PER_JOB`, 200). The Horde accepts up to 20 images per request.
-  - `checkCurrentJob` in `app/_utils/imageCache.ts` treats a second generation
-    as an SDXL_beta companion and returns after it, so a job keeps at most two
-    images. `jobLifecycle.test.ts` documents this.
-  - **How v2 (`artbot-haidra`) does it.** It uses a separate database with
-    different tables:
-    - `imageRequests` holds the settings.
-    - `hordeJobs` has one row per Horde request, with `images_requested`,
-      `images_completed` and `images_failed`.
-    - `imageFiles` has one row per image, keyed by the Horde generation id.
-    - Favourites have their own table.
-  - When a v2 job finishes, it reads the status once and downloads every
-    generation. Then, in one write transaction, it skips images already
-    saved, adds the new ones and updates the counts. Censored or failed images
-    count as failed. Each job has its own queue, so two downloads of the same
-    job can't overlap.
-  - **v1 probably doesn't need a schema change.** v1 already stores one
-    completed row per image, grouped by `parentJobId`. A pending row could
-    stand for one Horde request of up to 20 images, using the existing
-    `numImages` field. Each completed image would then need its own `jobId`,
-    for example the generation id. Image pages look images up by `jobId`, and
-    `addCompletedJobToDexie` skips a `jobId` it has already saved, so
-    reusing the Horde job id would drop every image after the first. Using
-    existing fields and indexes means no new `db.version()`, which keeps
-    rollback safe (see `docs/upgrade-regression.md`).
-  - **Rollback risk.** Completed rows stay readable by the deployed site. A
-    pending batch that is still running during a rollback would be treated
-    as a single image, so it would keep at most two images. That only
-    affects jobs running at that moment.
-  - **What has to change:**
-    - Split each request into chunks of up to 20 per model.
-    - Save every generation in `checkCurrentJob` and give up the SDXL_beta
-      special case.
-    - The pending page's progress and the cancel and retry actions.
-    - Splitting kudos per image.
-    - The duplicate check in `addCompletedJobToDexie`.
-  - `origin/feat-batch` is unfinished work from March 2024. Use it for ideas.
 - [ ] **F2. Match the v2 interface.**
 - [ ] **F3. Upscale any uploaded image.**
   - Neither v1 nor v2 can do this today. Send upscalers as Horde alchemy forms

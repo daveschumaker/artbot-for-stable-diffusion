@@ -12,6 +12,7 @@ See it in action: [https://tinybots.net/artbot](https://tinybots.net/artbot)
   - [Installing](#installing)
   - [Environmental variables](#environmental-variables)
 - [Usage](#usage)
+  - [Image batches](#image-batches)
   - [Development](#development)
   - [Production](#production)
 - [Troubleshooting](#troubleshooting)
@@ -69,6 +70,21 @@ Once you have your Node.js environment setup, you can clone this repository and 
 A `.env` file in the root of the project is optional. The code base references a few environmental variables in various places. These are generally endpoints for messaging, telemetry services that I run, or local data storage related to model counts and image generation totals.
 
 ## Usage
+
+### Image batches
+
+ArtBot groups compatible images into AI Horde requests by default. For example,
+four images with the same prompt and model can use one request. Create shows
+both counts before you submit. The queue shows progress as images arrive, and
+you can open, favorite or delete each result separately.
+
+Each request can contain up to 20 images. Options that make a new random choice
+for each image, such as a random model, still use separate requests. To use
+one request per image for all new submissions, turn off **Settings → Generation
+→ Batch image requests**.
+
+See [batching and recovery](docs/batching.md) for seed behavior, kudos costs,
+cancellation and retries.
 
 ### Development
 
