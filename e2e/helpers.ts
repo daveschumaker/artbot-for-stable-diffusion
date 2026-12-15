@@ -9,6 +9,17 @@ export const CAPTION = 'a small blue square'
 
 const CORS = { 'access-control-allow-origin': '*' }
 
+// Keep the separate-request tests on the opt-out path, including on reload.
+export const disableBatching = (page: Page) =>
+  page.addInitScript(() => {
+    if (!localStorage.getItem('appConfig')) {
+      localStorage.setItem(
+        'appConfig',
+        JSON.stringify({ v: '1', batchImageRequests: false })
+      )
+    }
+  })
+
 export const createTestImage = (
   format: 'png' | 'jpeg' | 'webp' = 'webp',
   width = 64,

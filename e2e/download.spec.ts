@@ -131,7 +131,7 @@ for (const { setting, magic } of FORMATS) {
 
     const download = await downloadFromDetailsPage(
       page,
-      'e2e-job',
+      'horde-image',
       'a lighthouse at dusk'
     )
     const file = await readDownload(download)
@@ -227,7 +227,7 @@ for (const { setting } of FORMATS) {
     await generateImage(page, UNICODE_PROMPT)
 
     const file = await readDownload(
-      await downloadFromDetailsPage(page, 'e2e-job', UNICODE_PROMPT)
+      await downloadFromDetailsPage(page, 'horde-image', UNICODE_PROMPT)
     )
 
     expect(file.includes(utf8(UNICODE_PROMPT))).toBe(true)
@@ -298,7 +298,7 @@ test('a png download carries the prompt in its text chunks and XMP', async ({
 
   const text = pngTextChunks(
     await readDownload(
-      await downloadFromDetailsPage(page, 'e2e-job', XML_PROMPT)
+      await downloadFromDetailsPage(page, 'horde-image', XML_PROMPT)
     )
   )
 
@@ -334,7 +334,7 @@ test('a jpg download carries the prompt in its comment and XMP', async ({
 
   const text = jpegTextSegments(
     await readDownload(
-      await downloadFromDetailsPage(page, 'e2e-job', XML_PROMPT)
+      await downloadFromDetailsPage(page, 'horde-image', XML_PROMPT)
     )
   )
 

@@ -3,7 +3,12 @@
  * wait until restoration so their saved settings cannot overwrite new edits.
  */
 import { expect, test } from '@playwright/test'
-import { expectSavedPrompt, mockBackend, MODEL } from './helpers'
+import {
+  disableBatching,
+  expectSavedPrompt,
+  mockBackend,
+  MODEL
+} from './helpers'
 
 test.describe.configure({ retries: 0 })
 
@@ -307,7 +312,9 @@ test('a stalled queue download leaves prompt edits and submission live', async (
     await expect.poll(() => blocked, { timeout: 30000 }).toBe(true)
     const prompt = page.getByPlaceholder('Describe your image')
     await prompt.fill('river at {sunrise|sunset}')
-    await expect(page.getByText('Images to request: 2').first()).toBeVisible()
+    await expect(
+      page.getByText('2 images · 2 Horde requests (1 + 1)').first()
+    ).toBeVisible()
     await prompt.fill('river at sunrise')
     await page.evaluate(() => {
       const db = (window as any)._artbotDb
@@ -332,6 +339,7 @@ test('a stalled queue download leaves prompt edits and submission live', async (
 test('a delayed enqueue preserves a newer draft with batching off', async ({
   page
 }) => {
+  await disableBatching(page)
   await mockBackend(page)
   await page.goto('/artbot/create')
   const prompt = page.getByPlaceholder('Describe your image')

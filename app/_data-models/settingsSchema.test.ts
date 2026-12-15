@@ -2,6 +2,16 @@
 import AppSettings, { SETTINGS_EVENT } from './AppSettings'
 import { settingsValues, validSetting } from './settingsSchema'
 beforeEach(() => localStorage.clear())
+it('defaults to batching without rewriting older settings or overriding an opt-out', () => {
+  expect(AppSettings.get('batchImageRequests')).toBe(true)
+  const saved = JSON.stringify({ v: '1', theme: 'dark' })
+  localStorage.setItem('appConfig', saved)
+  expect(AppSettings.get('batchImageRequests')).toBe(true)
+  expect(localStorage.getItem('appConfig')).toBe(saved)
+  AppSettings.set('batchImageRequests', false)
+  expect(AppSettings.get('batchImageRequests')).toBe(false)
+})
+
 it('uses one trusted-worker default and preserves explicit false values', () => {
   expect(settingsValues({}).useTrusted).toBe(true)
   expect(

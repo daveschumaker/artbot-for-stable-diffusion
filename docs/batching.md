@@ -1,9 +1,10 @@
 # Batched image requests
 
-**Settings → Generation preferences → Batch image requests** (off by default)
-sends up to 20 images of one prompt as a single AI Horde request
-(`params.n`), as ArtBot v2 does. With it off, ArtBot keeps sending one
-request per image.
+ArtBot batches compatible images by default. It sends up to 20 images of
+one prompt as a single AI Horde request (`params.n`). To send one request
+per image, turn off **Settings → Generation → Batch image requests**.
+Existing preferences are respected. Changing the setting affects only new
+submissions, including when an older library is restored.
 
 ## What gets batched
 

@@ -91,7 +91,7 @@ legacy build there, import a verified copy, then serve the candidate at the
 - Cold launch, force-quit/reopen and return after a phone restart. Confirm the
   same library, favorites, settings and source images remain.
 - In the disposable installation, seed 2,000 synthetic Done cards and record the
-  initial gallery count. Enable **Batch image requests** and submit three images
+  initial gallery count. Verify **Batch image requests** is on and submit three images
   to a test Horde endpoint that can hold and release results. Record the POST
   count and request ID. Release one generation and wait for its Done card.
   Background the Home Screen app and lock the phone. Release the remaining two

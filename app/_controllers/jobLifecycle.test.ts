@@ -219,6 +219,8 @@ describe('image job lifecycle', () => {
     global.fetch = horde.fetch as any
 
     app = load()
+    // Exercise the single-image queue, including submissions of several singles.
+    app.AppSettings.set('batchImageRequests', false)
     stubBrowserImageHelpers()
     await Promise.all(app.dexie.tables.map((table: any) => table.clear()))
     app.cache.resetPendingCache()

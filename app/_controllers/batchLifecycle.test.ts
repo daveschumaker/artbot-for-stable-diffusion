@@ -268,7 +268,6 @@ describe('batched image requests', () => {
     stubBrowserImageHelpers()
     await Promise.all(app.dexie.tables.map((table: any) => table.clear()))
     app.cache.resetPendingCache()
-    app.AppSettings.set('batchImageRequests', true)
   })
 
   afterEach(() => {
@@ -389,7 +388,7 @@ describe('batched image requests', () => {
       })
     })
 
-    it('sends params.n for the request', async () => {
+    it('sends four images as one request by default', async () => {
       await queue({ numImages: 4 })
       await submitAll()
 

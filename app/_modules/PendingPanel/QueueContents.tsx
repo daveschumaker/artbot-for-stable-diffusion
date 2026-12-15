@@ -51,6 +51,8 @@ export default function QueueContents() {
   const initialCount = Math.min(INITIAL_SIDEBAR_CARDS, filteredJobs.length)
   const renderCard = (index: number) => {
     const card = filteredJobs[index]
+    // Virtuoso can still request the previous range as a batch row disappears.
+    if (!card) return null
     if (card.deferred) return <DeferredCard key={card.id} id={card.id} />
     return <PendingPanelImageCard key={card.jobId} imageJob={card} />
   }
