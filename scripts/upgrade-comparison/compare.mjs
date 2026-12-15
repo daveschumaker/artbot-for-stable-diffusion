@@ -65,9 +65,31 @@ const save = async () =>
     path.join(directory, 'report.json'),
     JSON.stringify(report, null, 2)
   )
+// These rebuildable stores are outside the library. Keep them in the raw
+// audit, but compare only persistent data across launches and releases.
+function persistentDatabases(audit) {
+  return audit.databases.filter((db) => {
+    if (db.name === 'ArtBotGalleryThumbnails') {
+      assert.deepEqual(
+        db.stores.map((s) => s.name),
+        ['tiles']
+      )
+      assert.ok(db.stores[0].rows <= 512, 'Thumbnail cache exceeded its cap')
+      return false
+    }
+    if (db.name === 'ArtBotGalleryCache') {
+      assert.deepEqual(
+        db.stores.map((s) => s.name),
+        ['snapshots']
+      )
+      return false
+    }
+    return true
+  })
+}
 const stores = (audit) =>
   new Map(
-    audit.databases.flatMap((db) =>
+    persistentDatabases(audit).flatMap((db) =>
       db.stores.map((s) => [`${db.name}/${s.name}`, s])
     )
   )
@@ -88,10 +110,16 @@ function preserves(before, after, except = []) {
   }
 }
 function exact(before, after, except = []) {
+  const schema = (audit) =>
+    persistentDatabases(audit).map((d) => [
+      d.name,
+      d.version,
+      d.stores.map((s) => s.name)
+    ])
   assert.deepEqual(
-    after.databases.map((d) => [d.name, d.version]),
-    before.databases.map((d) => [d.name, d.version]),
-    'Database versions changed'
+    schema(after),
+    schema(before),
+    'Persistent database versions or store names changed'
   )
   for (const [name, store] of stores(before)) {
     const current = stores(after).get(name)
@@ -110,8 +138,15 @@ function exact(before, after, except = []) {
   }
 }
 function settingsUnchanged(before, after) {
-  // Election heartbeats and last-visit timestamps change on every launch.
-  const volatile = new Set(['ArtBotLastActive', 'PrimaryWindow', 'ping', 'new'])
+  // Heartbeats, last-visit timestamps and cache journals change on launch.
+  const volatile = new Set([
+    'ArtBotLastActive',
+    'PrimaryWindow',
+    'ping',
+    'new',
+    'ArtBotGalleryIndex:v1',
+    'ArtBotGalleryThumbnails:v1'
+  ])
   const stable = (audit) =>
     audit.localStorage.entries.filter((e) => !volatile.has(e.key))
   assert.deepEqual(
@@ -359,19 +394,22 @@ async function lane(name, target) {
           intervals: [1000]
         })
         .toBe(initialCount + 10)
-      const rows = await second.evaluate(
-        async (text) =>
-          (await window._artbotDb.completed.toArray())
-            .filter((r) => r.prompt === text)
-            .map((r) => ({
-              jobId: r.jobId,
-              parentJobId: r.parentJobId,
-              hordeRequestId: r.hordeRequestId,
-              numImages: r.numImages,
-              seed: r.seed
-            })),
-        prompt
-      )
+      const rows = await second.evaluate(async (text) => {
+        // Stream the library so the 1,721-image baseline never loads all
+        // of its encoded images into the renderer at once.
+        const matches = []
+        await window._artbotDb.completed.each((r) => {
+          if (r.prompt !== text) return
+          matches.push({
+            jobId: r.jobId,
+            parentJobId: r.parentJobId,
+            hordeRequestId: r.hordeRequestId,
+            numImages: r.numImages,
+            seed: r.seed
+          })
+        })
+        return matches
+      }, prompt)
       assert.equal(rows.length, 10)
       assert.equal(new Set(rows.map((r) => r.jobId)).size, 10)
       assert.equal(new Set(rows.map((r) => r.parentJobId)).size, 1)
@@ -461,7 +499,8 @@ for (const name of ['control', 'candidate'].filter(
 if (report.lanes.control?.noOp && report.lanes.candidate?.noOp) {
   try {
     exact(report.lanes.control.noOp, report.lanes.candidate.noOp)
-    report.comparisons.noOp = 'all IndexedDB stores identical across releases'
+    report.comparisons.noOp =
+      'persistent IndexedDB stores identical across releases'
   } catch (e) {
     report.comparisons.noOp = e.message
   }

@@ -17,6 +17,7 @@ const repo = fileURLToPath(new URL('../../', import.meta.url))
 const { values } = parseArgs({
   options: {
     baseline: { type: 'string', default: 'production-pagination-favorites' },
+    lane: { type: 'string', default: 'all' },
     control: { type: 'string', default: 'http://127.0.0.1:3297' },
     candidate: { type: 'string', default: 'http://127.0.0.1:3298' },
     'control-path': { type: 'string', default: '/artbot' },
@@ -33,13 +34,16 @@ for (const key of ['control-path', 'candidate-path'])
     'Invalid app path'
   )
 const root = path.join(repo, '__local_db/browser-profiles')
+assert.ok(['all', 'control', 'candidate'].includes(values.lane), 'Invalid lane')
+const executablePath = process.env.ARTBOT_PROFILE_CHROMIUM
 const result = { baseline: values.baseline, lanes: {} }
 for (const [name, target] of [
   ['control', values.control],
   ['candidate', values.candidate]
 ]) {
+  if (values.lane !== 'all' && values.lane !== name) continue
   const appPath = values[name + '-path']
-  const run = await cloneBaseline(root, values.baseline)
+  const run = await cloneBaseline(root, values.baseline, executablePath)
   const network = await startReplayNetwork({
     certDir: path.join(root, 'tls'),
     target
@@ -48,6 +52,7 @@ for (const [name, target] of [
   let context
   try {
     context = await chromium.launchPersistentContext(run.profile, {
+      executablePath,
       channel: 'chromium',
       headless: true,
       viewport: { width: 1440, height: 1000 },
@@ -86,16 +91,21 @@ for (const [name, target] of [
     await probe.close()
     assert.ok(rows.length > 100, 'Use a baseline spanning several pages')
     const page = await context.newPage()
-    const expectRows = (expected) =>
-      expect
-        .poll(() =>
-          page
+    const expectRows = async (expected) => {
+      // Count the same DOM snapshot we validated, even during a route change.
+      let observed
+      await expect
+        .poll(async () => {
+          observed = await page
             .locator(`a[href^="${appPath}/image/"]`)
             .evaluateAll((es) =>
               es.map((e) => e.getAttribute('href').split('/').pop()).sort()
             )
-        )
+          return observed
+        })
         .toEqual(expected.map((r) => r.jobId).sort())
+      return observed
+    }
     for (const filter of ['all', 'favorited', 'unfavorited']) {
       const expected = rows.filter(
         (r) =>
@@ -122,12 +132,7 @@ for (const [name, target] of [
             .getByText(String(number), { exact: true })
             .click()
         const slice = expected.slice((number - 1) * 50, number * 50)
-        await expectRows(slice)
-        const ids = await page
-          .locator(`a[href^="${appPath}/image/"]`)
-          .evaluateAll((es) =>
-            es.map((e) => e.getAttribute('href').split('/').pop())
-          )
+        const ids = await expectRows(slice)
         seen.push(...ids)
         lane.pages[filter].push(ids.length)
       }
