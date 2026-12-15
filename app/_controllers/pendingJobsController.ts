@@ -10,11 +10,11 @@ import {
   initLoadPendingJobsFromDb,
   reconcilePendingJobs,
   recoverPendingSubmissions,
-  watchPendingCommits,
   getAllPendingJobs,
   pendingJobsRevision,
   refreshPendingJobFromDb
 } from './pendingJobsCache'
+import { watchPendingCommits } from './pendingJobsSync'
 import AppSettings from 'app/_data-models/AppSettings'
 let primary = false
 let refreshOnFocus = false

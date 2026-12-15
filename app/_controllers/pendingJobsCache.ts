@@ -1,7 +1,7 @@
 import { restoredJobsPaused } from 'app/_backup/platform'
 import { db } from 'app/_db/dexie'
 import { recoverBatchSubmissions } from 'app/_db/batchTransactions'
-import Dexie, { type Transaction } from 'dexie'
+import Dexie from 'dexie'
 /**
  * pendingJobsCache
  *
@@ -212,84 +212,11 @@ async function readDoneCard(id: number, slot: IPendingJob) {
   else markChanged()
 }
 
-// Send only changed primary keys, once the entire transaction has committed.
-export function watchPendingCommits() {
-  const library = db
-  // Gallery deletions can target a card whose jobId has never been loaded.
-  library.pending.hook(
-    'deleting',
-    (id: number, _row: unknown, tx: Transaction) => {
-      if (deferred.has(id))
-        tx.on('complete', () => {
-          if (library === db && deferred.delete(id)) markChanged()
-        })
-    }
-  )
-  if (typeof BroadcastChannel === 'undefined') return
-  let channel: BroadcastChannel
-  try {
-    channel = new BroadcastChannel('artbot-pending:' + library.name)
-  } catch {
-    // Focus and primary takeover still reconcile a restricted browser.
-    return
-  }
-  const transactions = new WeakMap<Transaction, Set<number>>()
-  function record(tx: Transaction, id: number) {
-    let keys = transactions.get(tx)
-    if (!keys) {
-      const changed = new Set<number>()
-      transactions.set(tx, changed)
-      tx.on('complete', () => channel.postMessage([...changed]))
-      keys = changed
-    }
-    keys.add(id)
-  }
-  library.pending.hook(
-    'creating',
-    function (
-      this: { onsuccess?: (id: number) => void },
-      _key: unknown,
-      _item: unknown,
-      tx: Transaction
-    ) {
-      this.onsuccess = (id) => record(tx, id)
-    }
-  )
-  library.pending.hook(
-    'updating',
-    (_changes: unknown, id: number, _item: unknown, tx: Transaction) =>
-      record(tx, id)
-  )
-  library.pending.hook(
-    'deleting',
-    (id: number, _item: unknown, tx: Transaction) => record(tx, id)
-  )
-  // A burst of per-image commits can touch the same request repeatedly.
-  // Serialize reads so an earlier snapshot cannot hide the final update.
-  const dirty = new Set<number>()
-  let reading = false
-  channel.onmessage = async ({ data }) => {
-    if (
-      library === db &&
-      Array.isArray(data) &&
-      data.every(Number.isSafeInteger)
-    ) {
-      for (const id of data) dirty.add(id)
-      if (reading) return
-      reading = true
-      try {
-        while (dirty.size && library === db) {
-          const ids = [...dirty]
-          dirty.clear()
-          await reconcilePendingJobs(ids)
-        }
-      } catch (error) {
-        logDebug('Queue refresh deferred', error)
-      } finally {
-        reading = false
-      }
-    }
-  }
+// Gallery deletions can target a card whose jobId has never been loaded.
+export function forgetDeferredCard(id: number) {
+  if (!deferred.delete(id)) return
+  timestampOrder.delete(id)
+  markChanged()
 }
 
 const logDebug = (message: string, obj?: any) => {
