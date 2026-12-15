@@ -81,30 +81,32 @@ test.beforeEach(async ({ page }) => {
   await expectRows(page, newest.slice(0, 50))
 })
 
-test('the first gallery frame covers the viewport and keeps its tiles as the page fills', async ({
-  page
-}) => {
-  await page.addInitScript(() => {
-    const observer = new MutationObserver(() => {
-      const tiles = document.querySelectorAll('[data-gallery-index] img')
-      if (!tiles.length) return
-      observer.disconnect()
-      ;(window as any).initialTiles = new Map(
-        Array.from(tiles, (tile) => [tile, tile.getBoundingClientRect()])
-      )
-    })
-    observer.observe(document, { childList: true, subtree: true })
-  })
-
-  for (const grid of [false, true]) {
-    await page.setViewportSize(
-      grid ? { width: 390, height: 844 } : { width: 1280, height: 720 }
-    )
-    if (grid)
-      await page.evaluate(() => {
-        window.scrollTo(0, 0)
-        localStorage.setItem('showLayout', 'grid')
+// Use separate pages so scrolling to the last tile in one layout cannot
+// restore that scroll position during the other layout's first frame.
+for (const { layout, viewport } of [
+  { layout: 'layout', viewport: { width: 1280, height: 720 } },
+  { layout: 'grid', viewport: { width: 390, height: 844 } }
+]) {
+  test(`the first gallery frame covers the viewport and keeps its tiles at ${viewport.width}px`, async ({
+    page
+  }) => {
+    await page.addInitScript(() => {
+      const observer = new MutationObserver(() => {
+        const tiles = document.querySelectorAll('[data-gallery-index] img')
+        if (!tiles.length) return
+        observer.disconnect()
+        ;(window as any).initialTiles = new Map(
+          Array.from(tiles, (tile) => [tile, tile.getBoundingClientRect()])
+        )
       })
+      observer.observe(document, { childList: true, subtree: true })
+    })
+
+    await page.setViewportSize(viewport)
+    await page.evaluate(
+      (value) => localStorage.setItem('showLayout', value),
+      layout
+    )
     await page.reload()
     await expectRows(page, newest.slice(0, 50))
     const result = await page.evaluate(() => {
@@ -115,10 +117,10 @@ test('the first gallery frame covers the viewport and keeps its tiles as the pag
       return {
         count: initial.size,
         visible: visible.length,
-        stable: visible.every((tile) => {
+        shifted: visible.flatMap((tile) => {
           const before = initial.get(tile)
           const after = tile.getBoundingClientRect()
-          return (
+          if (
             before &&
             before.width > 0 &&
             before.height > 0 &&
@@ -127,20 +129,24 @@ test('the first gallery frame covers the viewport and keeps its tiles as the pag
             before.width === after.width &&
             before.height === after.height
           )
+            return []
+          return [
+            { id: tile.id, before: before?.toJSON(), after: after.toJSON() }
+          ]
         })
       }
     })
     expect(result.count).toBeLessThan(50)
     expect(result.visible).toBeGreaterThan(0)
-    expect(result.stable).toBe(true)
+    expect(result.shifted).toEqual([])
     const last = page.locator('[data-gallery-index="49"] img')
     await last.scrollIntoViewIfNeeded()
     await expect(last).toBeInViewport()
     await expect
       .poll(() => last.evaluate((img: HTMLImageElement) => img.naturalWidth))
       .toBe(64)
-  }
-})
+  })
+}
 
 test('the first filter and layout menus work without another script download', async ({
   page
@@ -161,6 +167,60 @@ test('the first filter and layout menus work without another script download', a
   await page.getByText('Square Grid', { exact: true }).click()
   await expect(page.locator('.is_col')).toHaveCount(0)
   await expectRows(page, favorites.slice(0, 50))
+})
+
+test('selection spans pages without duplicates and ends on a filter change', async ({
+  page
+}) => {
+  await page.getByTitle('Select Images', { exact: true }).click()
+  const selectAll = page.getByText('[ select all ]', { exact: true })
+  await selectAll.click()
+  await selectAll.click()
+  await expect(page.getByText('selected (50)', { exact: true })).toBeVisible()
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator('[data-gallery-index="0"] img')).toHaveAttribute(
+    'alt',
+    newest[50].prompt
+  )
+  await selectAll.click()
+  await expect(page.getByText('selected (100)', { exact: true })).toBeVisible()
+  await page.locator('[data-gallery-index="0"] [tabindex="0"]').click()
+  await expect(page.getByText('selected (99)', { exact: true })).toBeVisible()
+  await filter(page, 'Show favorited')
+  await expectRows(page, newest.filter((row) => row.favorited).slice(0, 50))
+  await expect(selectAll).toHaveCount(0)
+  await page.goBack()
+  await expectRows(page, newest.slice(50, 100))
+})
+
+test('Enter and both delete buttons require a selection and share confirmation', async ({
+  page
+}) => {
+  const toggle = page.getByTitle('Select Images', { exact: true })
+  const dialog = page.getByRole('dialog')
+  const remove = page.getByText('[ delete ]', { exact: true })
+  await toggle.click()
+  await remove.click()
+  await page.getByText('DELETE?', { exact: true }).click()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toHaveCount(0)
+  await page.locator('[data-gallery-index="0"] img').click()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toHaveAccessibleName('Delete image')
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(remove).toHaveCount(0)
+
+  await toggle.click()
+  await page.locator('[data-gallery-index="0"] img').click()
+  await page.locator('[data-gallery-index="1"] img').click()
+  await remove.click()
+  await expect(dialog).toHaveAccessibleName('Delete images')
+  await dialog.getByRole('button', { name: 'Delete' }).click()
+  await expectRows(page, newest.slice(2, 52))
+  await expect(
+    page.getByText('Showing 1 - 50 of 173', { exact: false })
+  ).toBeVisible()
 })
 
 test('pagination visits every image once and preserves a partial last page on reload', async ({
