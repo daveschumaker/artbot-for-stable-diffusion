@@ -81,6 +81,27 @@ test.beforeEach(async ({ page }) => {
   await expectRows(page, newest.slice(0, 50))
 })
 
+test('the first filter and layout menus work without another script download', async ({
+  page
+}) => {
+  await finishFixtureSetup(page)
+  await page.route('**/_next/static/chunks/*.js*', (route) => route.abort())
+  await filter(page, 'Show favorited')
+  const favorites = newest.filter((row) => row.favorited)
+  await expectRows(page, favorites.slice(0, 50))
+
+  await page.setViewportSize({ width: 1000, height: 800 })
+  await expect(page.locator('.is_col')).toHaveCount(2)
+  await page.setViewportSize({ width: 1201, height: 800 })
+  await expect(page.locator('.is_col')).toHaveCount(4)
+  await expectRows(page, favorites.slice(0, 50))
+
+  await page.getByTitle('Change layout', { exact: true }).click()
+  await page.getByText('Square Grid', { exact: true }).click()
+  await expect(page.locator('.is_col')).toHaveCount(0)
+  await expectRows(page, favorites.slice(0, 50))
+})
+
 test('pagination visits every image once and preserves a partial last page on reload', async ({
   page
 }) => {

@@ -1,62 +1,54 @@
 'use client'
 
-import { useWindowSize } from 'app/_hooks/useWindowSize'
+import { type ReactElement, useSyncExternalStore } from 'react'
 
-const MasonryLayout = ({ children, gap = 20 }: any = {}) => {
-  const { width } = useWindowSize()
-
-  let columns = 2
-  if ((width ?? 0) > 1900) {
-    columns = 7
-  } else if ((width ?? 0) > 1700) {
-    columns = 6
-  } else if ((width ?? 0) > 1500) {
-    columns = 5
-  } else if ((width ?? 0) > 1200) {
-    columns = 4
-  } else if ((width ?? 0) > 1000) {
-    columns = 3
-  } else if ((width ?? 0) > 800) {
-    columns = 2
-  }
-
-  if (!width) return null
-
-  const columnWrapper: any = {}
-  const result = []
-
-  // create columns
-  for (let i = 0; i < columns; i++) {
-    columnWrapper[`column${i}`] = []
-  }
-
-  // divide children into columns
-  for (let i = 0; i < children.length; i++) {
-    const columnIndex = i % columns
-    columnWrapper[`column${columnIndex}`].push(
-      <div style={{ marginBottom: `${gap}px` }} key={children[i].key ?? i}>
-        {children[i]}
-      </div>
-    )
-  }
-
-  // wrap children in each column with a div
-  for (let i = 0; i < columns; i++) {
-    result.push(
-      <div
-        style={{
-          marginLeft: `${i > 0 ? gap : 0}px`,
-          flex: 1
-        }}
-        key={`col_${i}`}
-        className="is_col"
-      >
-        {columnWrapper[`column${i}`]}
-      </div>
-    )
-  }
-
-  return <div style={{ display: 'flex' }}>{result}</div>
+function subscribe(resize: () => void) {
+  window.addEventListener('resize', resize)
+  return () => window.removeEventListener('resize', resize)
 }
 
-export default MasonryLayout
+function columnCount() {
+  const width = window.innerWidth
+  if (width > 1900) return 7
+  if (width > 1700) return 6
+  if (width > 1500) return 5
+  if (width > 1200) return 4
+  if (width > 1000) return 3
+  return 2
+}
+
+export default function MasonryLayout({
+  children,
+  gap = 20
+}: {
+  children: ReactElement[]
+  gap?: number
+}) {
+  // The client-mounted gallery can render immediately. Only crossing a
+  // breakpoint should regroup tiles, not a change in browser chrome height.
+  const columns = useSyncExternalStore(subscribe, columnCount, () => 0)
+  if (!columns) return null
+
+  const groups = Array.from({ length: columns }, (): ReactElement[] => [])
+  children.forEach((child, i) => {
+    groups[i % columns].push(
+      <div style={{ marginBottom: gap }} key={child.key ?? i}>
+        {child}
+      </div>
+    )
+  })
+
+  return (
+    <div style={{ display: 'flex' }}>
+      {groups.map((group, i) => (
+        <div
+          style={{ marginLeft: i > 0 ? gap : 0, flex: 1 }}
+          key={i}
+          className="is_col"
+        >
+          {group}
+        </div>
+      ))}
+    </div>
+  )
+}

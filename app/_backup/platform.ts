@@ -154,7 +154,11 @@ export function preferenceStorage(
   return {
     getItem: (name: string) => {
       allowed(name)
-      return readLocalPreferences(storage, key)[name] ?? null
+      // Reading a layout or sort setting must not load unrelated saved
+      // images and canvas inputs. Restored preferences replace local ones.
+      const restored = selection(storage, key)?.localPreferences
+      if (restored) return restored[name] ?? null
+      return storage?.getItem(name) ?? null
     },
     setItem: (name: string, value: string) => change(name, String(value)),
     removeItem: (name: string) => change(name, null)
