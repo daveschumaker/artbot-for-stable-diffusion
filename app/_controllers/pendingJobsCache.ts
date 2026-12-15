@@ -28,6 +28,15 @@ export const pendingJobsRevision = () => revision
 const subscribers = new Set<() => void>()
 let frame: number | undefined
 
+// Background tabs can process jobs even when animation frames are suspended.
+const queueListeners = new Set<() => void>()
+let notifying = false
+
+export function subscribeQueueChanges(listener: () => void) {
+  queueListeners.add(listener)
+  return () => queueListeners.delete(listener)
+}
+
 export function subscribePendingJobs(refresh: () => void) {
   subscribers.add(refresh)
   return () => {
@@ -43,6 +52,13 @@ export function subscribePendingJobs(refresh: () => void) {
 // per frame, after all synchronous mutations have finished.
 function markChanged() {
   revision++
+  if (queueListeners.size && !notifying) {
+    notifying = true
+    queueMicrotask(() => {
+      notifying = false
+      queueListeners.forEach((listener) => listener())
+    })
+  }
   if (!subscribers.size || frame !== undefined) return
   frame = requestAnimationFrame(() => {
     frame = undefined

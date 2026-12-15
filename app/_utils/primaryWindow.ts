@@ -13,6 +13,12 @@ const PRIMARY_WINDOW_KEY = 'PrimaryWindow'
 
 let uuid: string
 let isPrimaryWindow = false
+const takeoverListeners = new Set<() => void>()
+
+export function onPrimaryTakeover(listener: () => void) {
+  takeoverListeners.add(listener)
+  return () => takeoverListeners.delete(listener)
+}
 
 function generateUUID() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
@@ -76,7 +82,9 @@ const readPrimaryWindow = (): PrimaryWindow | null => {
 const claimPrimaryWindow = () => {
   const primaryWindow: PrimaryWindow = { uuid, timestamp: Date.now() }
   localStorage.setItem(PRIMARY_WINDOW_KEY, JSON.stringify(primaryWindow))
+  if (isPrimaryWindow) return
   isPrimaryWindow = true
+  takeoverListeners.forEach((listener) => listener())
 }
 
 export const initializePrimaryWindowOnLoad = () => {
@@ -90,7 +98,7 @@ export const initializePrimaryWindowOnLoad = () => {
 
   // Every 2.5 seconds, a focused tab takes over, and the primary tab keeps its
   // claim fresh while it's allowed to run.
-  setInterval(() => {
+  const heartbeat = setInterval(() => {
     const primaryWindow = readPrimaryWindow()
 
     if (!primaryWindow || (primaryWindow.uuid !== uuid && pageHasFocus())) {
@@ -110,7 +118,7 @@ export const initializePrimaryWindowOnLoad = () => {
 
   // Every second, take over from a primary tab that stopped updating its claim
   // more than 5 seconds ago.
-  setInterval(() => {
+  const takeover = setInterval(() => {
     const primaryWindow = readPrimaryWindow()
 
     if (
@@ -121,4 +129,10 @@ export const initializePrimaryWindowOnLoad = () => {
       claimPrimaryWindow()
     }
   }, 1000)
+
+  return () => {
+    clearInterval(heartbeat)
+    clearInterval(takeover)
+    isPrimaryWindow = false
+  }
 }

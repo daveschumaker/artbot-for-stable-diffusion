@@ -36,13 +36,20 @@ describe('primary window', () => {
       JSON.stringify({ uuid: 'closed-tab', timestamp: Date.now() })
     )
     const primaryWindow = load()
-    primaryWindow.initializePrimaryWindowOnLoad()
+    const notify = jest.fn()
+    const unsubscribe = primaryWindow.onPrimaryTakeover(notify)
+    const stop = primaryWindow.initializePrimaryWindowOnLoad()
     expect(primaryWindow.pageIsPrimaryWindow()).toBe(false)
 
     jest.advanceTimersByTime(6000)
 
     expect(primaryWindow.pageIsPrimaryWindow()).toBe(true)
     expect(stored().uuid).not.toBe('closed-tab')
+    jest.advanceTimersByTime(10000)
+    expect(notify).toHaveBeenCalledTimes(1)
+    unsubscribe()
+    stop()
+    expect(jest.getTimerCount()).toBe(0)
   })
 
   it.each([

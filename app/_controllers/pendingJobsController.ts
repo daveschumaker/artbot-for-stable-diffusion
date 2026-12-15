@@ -1,10 +1,9 @@
 import { appInfoStore, setUnsupportedBrowser } from 'app/_store/appStore'
-import { JobStatus } from '_types'
+import { JobStatus, type CreateImageJob } from '_types'
 import { isAppActive } from 'app/_utils/appUtils'
 import { isSubmittingJob } from 'app/_utils/batchSubmissionOwner'
 import { sleep } from 'app/_utils/sleep'
-import { POLL_COMPLETED_JOBS_INTERVAL } from '_constants'
-import { pageIsPrimaryWindow } from 'app/_utils/primaryWindow'
+import AppSettings from 'app/_data-models/AppSettings'
 import {
   getActivePendingJobs,
   initLoadPendingJobsFromDb,
@@ -14,15 +13,15 @@ import {
   pendingJobsRevision,
   refreshPendingJobFromDb
 } from './pendingJobsCache'
+import { startPendingScheduler } from './pendingJobsScheduler'
 import { watchPendingCommits } from './pendingJobsSync'
-import AppSettings from 'app/_data-models/AppSettings'
-let primary = false
-let refreshOnFocus = false
-let retryRefreshAt = Infinity
-const polling = new Set<number>()
 
-let pendingJobs: any = []
+const polling = new Set<number>()
 let enableDebugLogs = false
+
+function logDebug(message: string, error?: unknown) {
+  if (enableDebugLogs) console.debug('pendingJobsController:', message, error)
+}
 
 // An idle queue needs the index and claim recovery, but no image codecs or
 // network handlers. Retry failed chunk downloads on the next scheduler pass.
@@ -36,79 +35,45 @@ async function loadHandlers() {
   }
 }
 
-let isAppCurrentlyActive = isAppActive()
+let revision = -1
+let waiting: CreateImageJob[] = []
+let processing: CreateImageJob[] = []
 
-const logDebug = (message: string, obj?: any) => {
-  if (enableDebugLogs) {
-    if (obj) {
-      console.log(`pendingJobsController: ${message}`)
-      console.log(obj)
-    } else {
-      console.log(`pendingJobsController: ${message}`)
-    }
+function activeJobs() {
+  if (revision !== pendingJobsRevision()) {
+    const jobs = getActivePendingJobs() as CreateImageJob[]
+    waiting = jobs.filter((job) => job.jobStatus === JobStatus.Waiting)
+    processing = jobs.filter(
+      (job) =>
+        job.jobStatus === JobStatus.Queued ||
+        job.jobStatus === JobStatus.Processing
+    )
+    revision = pendingJobsRevision()
   }
+  return { waiting, processing }
 }
 
-const getProcessingOrQueuedJobs = (jobs: any[]): any[] => {
-  return jobs.filter((job: any) =>
-    [JobStatus.Queued, JobStatus.Processing].includes(job.jobStatus)
-  )
-}
-
-let lastRecovery = 0
-let snapshotRevision = -1
-export const fetchPendingImageJobs = async () => {
-  const takeover = !primary && pageIsPrimaryWindow()
-  primary = pageIsPrimaryWindow()
-  if (takeover) refreshOnFocus = true
-  if ((refreshOnFocus || Date.now() >= retryRefreshAt) && isAppActive()) {
-    refreshOnFocus = false
-    retryRefreshAt = Infinity
-    try {
-      await reconcilePendingJobs()
-    } catch (error) {
-      logDebug('Queue reconciliation deferred', error)
-      retryRefreshAt = Date.now() + 5000
-    }
-  }
-  if (Date.now() - lastRecovery > 10000 && isAppActive()) {
-    lastRecovery = Date.now()
-    try {
-      await recoverPendingSubmissions(isSubmittingJob)
-      // Another tab may already have committed a recovered Horde ID.
-      for (const job of getAllPendingJobs(JobStatus.Requested))
-        await refreshPendingJobFromDb(job.id, job.jobId)
-    } catch (error) {
-      logDebug('Claim recovery deferred', error)
-    }
-  }
-  if (snapshotRevision !== pendingJobsRevision()) {
-    snapshotRevision = pendingJobsRevision()
-    pendingJobs = getActivePendingJobs()
-  }
+export async function recoverClaims() {
+  await recoverPendingSubmissions(isSubmittingJob)
+  // Another tab may already have committed a recovered Horde ID.
+  for (const job of getAllPendingJobs(JobStatus.Requested))
+    await refreshPendingJobFromDb(job.id, job.jobId)
 }
 
 export const checkMultiPendingJobs = async (background = false) => {
   if (
     typeof window === 'undefined' ||
-    pendingJobs.length === 0 ||
-    !isAppCurrentlyActive ||
-    !isAppActive()
-  ) {
+    !isAppActive() ||
+    !activeJobs().processing.length
+  )
     return
-  }
+  const worker = handlers ?? (await loadHandlers())
+  if (!worker || !isAppActive()) return
 
-  let worker = handlers
-  if (!worker) {
-    if (!getProcessingOrQueuedJobs(pendingJobs).length) return
-    worker = await loadHandlers()
-    if (!worker || !isAppActive()) return
-  }
-  const processingOrQueued = getProcessingOrQueuedJobs(pendingJobs)
   // The submission cap can shrink while work is running. Keep polling every
   // accepted request, spacing starts but never waiting on another download.
   const checks: Promise<void>[] = []
-  for (const job of processingOrQueued) {
+  for (const job of activeJobs().processing) {
     if (polling.has(job.id)) continue
     polling.add(job.id)
     const check = worker
@@ -125,84 +90,29 @@ export const checkMultiPendingJobs = async (background = false) => {
   if (!background) await Promise.all(checks)
 }
 
-/** @public jobLifecycle.test.ts loads this module with require(). */
 export const createImageJobs = async () => {
-  if (typeof window === 'undefined' || pendingJobs.length === 0) {
-    return
-  }
-
-  if (
-    !handlers &&
-    !pendingJobs.some((job: any) => job.jobStatus === JobStatus.Waiting)
-  )
-    return
+  if (typeof window === 'undefined' || !activeJobs().waiting.length) return
   const worker = handlers ?? (await loadHandlers())
-  if (!worker) return
-
+  if (!worker || !isAppActive() || AppSettings.get('pauseJobQueue')) return
   if (appInfoStore.state.storageQuotaLimit) {
-    logDebug(`Unable to request image. Storage Quota limit is full.`)
+    logDebug('Storage quota is full')
     return
   }
 
-  if (!isAppActive()) {
-    logDebug(`App is not active`)
-    return
-  }
-
-  if (AppSettings.get('pauseJobQueue')) {
-    logDebug(`job queue paused`)
-    return
-  }
-
-  const slots =
-    AppSettings.get('maxConcurrency') -
-    getProcessingOrQueuedJobs(pendingJobs).length
+  const { waiting, processing } = activeJobs()
+  const slots = AppSettings.get('maxConcurrency') - processing.length
   if (slots < 1) return
-  const waiting = pendingJobs.filter(
-    (job: any) =>
-      job.jobStatus === JobStatus.Waiting && !isSubmittingJob(job.id)
-  )
-  for (const job of waiting.slice(0, Math.min(2, slots)))
+  const ready = waiting.filter((job) => !isSubmittingJob(job.id))
+  for (const job of ready.slice(0, Math.min(2, slots)))
     await worker.sendJobToApi(job)
-  if (waiting.length) await fetchPendingImageJobs()
 }
 
-const updatePendingJobs = async () => {
-  await fetchPendingImageJobs()
-  await sleep(100)
-  while (true) {
-    await fetchPendingImageJobs()
-    await sleep(100)
-  }
-}
-
-const createPendingJobInterval = async () => {
-  await fetchPendingImageJobs()
-  createImageJobs()
-  await sleep(1100)
-
-  while (true) {
-    await fetchPendingImageJobs()
-    createImageJobs()
-    await sleep(1100)
-  }
-}
-
-const pendingJobCheckInterval = async () => {
-  while (true) {
-    await checkMultiPendingJobs(true)
-    await sleep(POLL_COMPLETED_JOBS_INTERVAL)
-  }
-}
-
-export const initPendingJobService = async () => {
-  // Subscribe before the snapshot. Starting the loops earlier let takeover
-  // race startup and read the same queue and stale claims twice.
+export async function initPendingJobService(signal: AbortSignal) {
+  // Subscribe before the snapshot so writes during startup reach this tab.
   watchPendingCommits()
+  let retryStartup = false
   try {
     await initLoadPendingJobsFromDb()
-    primary = pageIsPrimaryWindow()
-    lastRecovery = Date.now()
   } catch (error) {
     if (
       error instanceof Error &&
@@ -212,32 +122,33 @@ export const initPendingJobService = async () => {
     )
       setUnsupportedBrowser(true)
     logDebug('Initial queue read deferred', error)
-    refreshOnFocus = true
+    retryStartup = true
   }
-  updatePendingJobs()
-  pendingJobCheckInterval()
-  createPendingJobInterval()
+  if (signal.aborted) return
+  const stop = startPendingScheduler(
+    {
+      work() {
+        const { waiting, processing } = activeJobs()
+        return {
+          waiting: waiting.length > 0,
+          processing: processing.length > 0
+        }
+      },
+      submit: createImageJobs,
+      poll: () => checkMultiPendingJobs(true),
+      recover: recoverClaims,
+      reconcile: reconcilePendingJobs,
+      onError: (error) => logDebug('Queue work deferred', error)
+    },
+    retryStartup
+  )
+  signal.addEventListener('abort', stop, { once: true })
 }
 
-const toggleLogs = () => {
-  enableDebugLogs = !enableDebugLogs
-}
-
-const initWindow = () => {
-  if (typeof window !== 'undefined') {
-    if (!window._artbot) window._artbot = {}
-    window._artbot.getAllPendingJobsFromController = getAllPendingJobs
-    window._artbot.togglePendingJobsControllerLogs = toggleLogs
-
-    window.addEventListener('focus', function () {
-      refreshOnFocus = true
-      isAppCurrentlyActive = true
-    })
-
-    setInterval(() => {
-      isAppCurrentlyActive = isAppActive()
-    }, 10000)
+if (typeof window !== 'undefined') {
+  if (!window._artbot) window._artbot = {}
+  window._artbot.getAllPendingJobsFromController = getAllPendingJobs
+  window._artbot.togglePendingJobsControllerLogs = () => {
+    enableDebugLogs = !enableDebugLogs
   }
 }
-
-initWindow()
