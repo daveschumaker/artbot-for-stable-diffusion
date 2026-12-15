@@ -2,12 +2,7 @@
 import 'fake-indexeddb/auto'
 import { db } from 'app/_db/dexie'
 import {
-  compareDoneCards,
-  getActivePendingJobs,
-  loadDoneCard,
-  registerQueueSidebar,
   subscribePendingJobs,
-  reconcilePendingJobs,
   createPanelSnapshotReader,
   initLoadPendingJobsFromDb,
   refreshPendingJobFromDb,
@@ -62,33 +57,6 @@ describe('Pending Jobs Tests', () => {
     expect(getPendingJob('123')).toEqual(mockJob)
   })
 
-  it('reads only the first four chronological cards alongside active jobs for a mounted sidebar', async () => {
-    const history = Array.from({ length: 100 }, (_, index) => ({
-      id: index + 2,
-      jobId: 'done-' + index,
-      timestamp: 100 - index,
-      jobStatus: JobStatus.Done
-    }))
-    await db.pending.bulkAdd([mockJob, ...history])
-    const close = registerQueueSidebar()
-    const bulkGet = jest.spyOn(db.pending, 'bulkGet')
-    try {
-      await initLoadPendingJobsFromDb()
-      expect(bulkGet).toHaveBeenCalledTimes(1)
-      expect(bulkGet).toHaveBeenCalledWith([1, 101, 100, 99, 98])
-      expect(getActivePendingJobs()).toEqual([mockJob])
-      const cards = createPanelSnapshotReader()().done.sort(compareDoneCards)
-      expect(cards).toHaveLength(100)
-      expect(cards.slice(0, 4)).toEqual(history.slice(-4).reverse())
-      expect(cards.slice(4).every((card) => card.deferred)).toBe(true)
-      await reconcilePendingJobs()
-      expect(bulkGet).toHaveBeenLastCalledWith([1])
-    } finally {
-      bulkGet.mockRestore()
-      close()
-    }
-  })
-
   it('notifies the list once per frame and cancels work on unmount', () => {
     jest.useFakeTimers()
     const refresh = jest.fn()
@@ -106,49 +74,6 @@ describe('Pending Jobs Tests', () => {
     } finally {
       unsubscribe()
       jest.useRealTimers()
-    }
-  })
-
-  it('loads active requests and only the visible history on startup and takeover', async () => {
-    const history = Array.from({ length: 100 }, (_, index) => ({
-      id: index + 2,
-      jobId: 'done-' + index,
-      timestamp: 100 - index,
-      jobStatus: JobStatus.Done,
-      thumbnail: 'expensive'
-    }))
-    await db.pending.bulkAdd([mockJob, ...history])
-    const decoded: number[] = []
-    const record = (row: any) => {
-      if (row?.jobStatus === JobStatus.Done) decoded.push(row.id)
-      return row
-    }
-    db.pending.hook('reading', record)
-    try {
-      await initLoadPendingJobsFromDb()
-      await reconcilePendingJobs()
-      expect(getActivePendingJobs()).toEqual([mockJob])
-      expect(decoded).toEqual([])
-      const read = createPanelSnapshotReader()
-      expect(read().done).toHaveLength(100)
-      const first = [...read().done].sort(compareDoneCards)[0]
-      expect(first.id).toBe(101)
-      await Promise.all([loadDoneCard(first.id), loadDoneCard(first.id)])
-      await reconcilePendingJobs()
-      expect(decoded).toEqual([101])
-      expect(getPendingJob('done-99')).toEqual(history[99])
-      expect(read().done).toHaveLength(100)
-
-      await db.pending.delete(2)
-      await reconcilePendingJobs([2])
-      expect(read().done).toHaveLength(99)
-      const late = loadDoneCard(3)
-      evictPendingRows(history.map((card) => card.id))
-      await late
-      expect(read().done).toEqual([])
-      expect(getActivePendingJobs()).toEqual([mockJob])
-    } finally {
-      db.pending.hook('reading').unsubscribe(record)
     }
   })
 

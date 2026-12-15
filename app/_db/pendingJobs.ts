@@ -2,8 +2,20 @@ import { JobStatus } from '_types'
 import type CreateImageRequest from 'app/_data-models/CreateImageRequest'
 import { setUnsupportedBrowser } from 'app/_store/appStore'
 import { isBatchRequest } from 'app/_utils/batchRequests'
-import type { PendingBatch } from 'app/_utils/batchState'
+import type { HordeStatus, PendingBatch } from 'app/_utils/batchState'
 import { db } from './dexie'
+
+export interface PendingJob {
+  batchCancelStatus?: HordeStatus
+  parentJobId?: string
+  id: number
+  timestamp?: number
+  deferred?: true
+  jobId?: string | undefined
+  errorMessage?: string
+  jobStatus: JobStatus
+  favorited?: boolean
+}
 
 export const allPendingJobs = async (status?: string) => {
   try {
