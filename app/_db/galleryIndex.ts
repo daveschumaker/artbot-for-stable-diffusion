@@ -1,7 +1,11 @@
 import Dexie, { cmp, type ObservabilitySet, RangeSet } from 'dexie'
-import { SourceProcessing } from 'app/_utils/promptUtils'
+import { SourceProcessing } from 'app/_data-models/SourceProcessing'
 import { db, type MySubClassedDexie } from './dexie'
-import { GalleryPreviews, type GalleryPreview } from './galleryPreviews'
+import {
+  GalleryPreviews,
+  type GalleryPreview,
+  type GallerySource
+} from './galleryPreviews'
 import {
   openGallerySnapshot,
   prepareGallerySnapshot,
@@ -56,14 +60,27 @@ function matches(entry: Metadata, filter: string, model: string) {
   }
 }
 
+const opening = new WeakSet<MySubClassedDexie>()
+
 // Dexie reports committed primary keys, including changes from other tabs.
 export function onGalleryChange(
   library: MySubClassedDexie,
   changed: (keys: RangeSet) => void
 ) {
   const part = `idb://${library.name}/completed/`
+  // Dexie announces every table as changed when it creates a database.
+  // The first read already waits for that transaction, so observing it as
+  // an edit would discard the startup page and schedule a second refresh.
+  // A second subscriber may mount while the upgrade is still in flight.
+  if (!library.isOpen() && !library.hasBeenClosed() && !opening.has(library)) {
+    opening.add(library)
+    const settled = () => {
+      opening.delete(library)
+    }
+    Promise.resolve(library.open()).then(settled, settled)
+  }
   const listener = (parts: ObservabilitySet) => {
-    if (parts[part]) changed(RangeSet(parts[part]))
+    if (!opening.has(library) && parts[part]) changed(RangeSet(parts[part]))
   }
   Dexie.on('storagemutated', listener)
   return () => Dexie.on.storagemutated.unsubscribe(listener)
@@ -267,6 +284,19 @@ export async function galleryPreviewPage(
   if (query.filterType === 'all') {
     const ordered = library.completed.orderBy('timestamp')
     if (query.sort !== 'old') ordered.reverse()
+    // On a fresh page every key would miss. Let Dexie use a single bounded
+    // timestamp-index read instead of getting keys and fetching each row.
+    if (!query.offset && previews.empty) {
+      const revision = previews.revision
+      const [rows, totalImages] = await Promise.all([
+        ordered.limit(query.limit).toArray(),
+        library.completed.count()
+      ])
+      const images = rows.map((row: GallerySource) =>
+        previews.remember(row, revision)
+      )
+      return { images, totalImages }
+    }
     const [images, totalImages] = await Promise.all([
       ordered
         .offset(query.offset)

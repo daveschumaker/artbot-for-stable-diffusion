@@ -4,13 +4,10 @@ import { logDataForDebugging } from './debugTools'
 import { validSampler } from './validationUtils'
 import { db } from 'app/_db/dexie'
 import DefaultPromptInput from 'app/_data-models/DefaultPromptInput'
+import { SourceProcessing } from 'app/_data-models/SourceProcessing'
 
-export enum SourceProcessing {
-  Prompt = 'prompt',
-  Img2Img = 'img2img',
-  InPainting = 'inpainting',
-  OutPainting = 'outpainting'
-}
+export { SourceProcessing }
+
 interface SavePrompt {
   defaultSavePrompt: boolean
   img2img: boolean

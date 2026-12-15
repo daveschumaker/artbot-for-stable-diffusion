@@ -1,6 +1,6 @@
 import type { MySubClassedDexie } from './dexie'
 
-type Source = {
+export type GallerySource = {
   id: number
   jobId: string
   thumbnail?: string
@@ -16,7 +16,7 @@ type Source = {
 
 // An allowlist keeps originals, masks, canvas data and all other request
 // fields out of React. Older images may have no thumbnail yet.
-function tile(row: Source) {
+function tile(row: GallerySource) {
   return {
     id: row.id,
     jobId: row.jobId,
@@ -41,6 +41,10 @@ export class GalleryPreviews {
   private tiles = new Map<number, GalleryPreview>()
   private chars = 0
   revision = 0
+
+  get empty() {
+    return this.tiles.size === 0
+  }
 
   private size(item: GalleryPreview) {
     return (
@@ -67,7 +71,7 @@ export class GalleryPreviews {
     this.chars = 0
   }
 
-  remember(row: Source, revision = this.revision) {
+  remember(row: GallerySource, revision = this.revision) {
     const item = tile(row)
     // A write can commit while a page or metadata scan is reading old rows.
     if (revision !== this.revision || !row.thumbnail || !item.jobId) return item
