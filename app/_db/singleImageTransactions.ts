@@ -6,6 +6,7 @@ import {
   putCompletedImage
 } from './completedImages'
 import { db } from './dexie'
+import { queueImageCount } from './imageCounts'
 
 type Owner = Pick<CreateImageJob, 'id' | 'jobId'>
 export type SingleImageProgress = Partial<
@@ -73,6 +74,7 @@ export async function saveSingleImage(owner: Owner, result: SingleResult) {
     library.completed,
     library.pending,
     library.images,
+    library.settings,
     async () => {
       const request = await activeRequest(owner)
       if (!request) return
@@ -101,8 +103,10 @@ export async function saveSingleImage(owner: Owner, result: SingleResult) {
       }
       if (!existing) {
         await putCompletedImage(image)
+        await queueImageCount(primary.hordeImageId)
         if (companion) {
           await putCompletedImage({ ...common, ...companion })
+          await queueImageCount(companion.hordeImageId)
           await library.images.add({
             jobId: owner.jobId,
             base64String: companion.base64String,

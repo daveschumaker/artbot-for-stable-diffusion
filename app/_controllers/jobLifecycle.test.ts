@@ -792,6 +792,8 @@ describe('image job lifecycle', () => {
       }
       expect(await app.dexie.completed.count()).toBe(0)
       expect(await app.dexie.images.count()).toBe(0)
+      const receipts = app.dexie.settings.where({ name: 'pendingImageCount' })
+      expect(await receipts.count()).toBe(0)
       expect(app.appStore.appInfoStore.state.newImageReady).toBe('')
       expect(app.appStore.appInfoStore.state.storageQuotaLimit).toBe(true)
       expect(app.cache.getPendingJob('horde-1').jobStatus).toBe(
@@ -801,6 +803,10 @@ describe('image job lifecycle', () => {
       await poll()
       expect(await app.dexie.completed.count()).toBe(2)
       expect(await app.dexie.images.count()).toBe(1)
+      expect(await receipts.toArray()).toMatchObject([
+        { generationId: 'one' },
+        { generationId: 'two' }
+      ])
       expect(horde.submissions).toHaveLength(1)
     })
 

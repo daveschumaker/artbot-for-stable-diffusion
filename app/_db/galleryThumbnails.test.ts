@@ -63,11 +63,14 @@ it('seeds committed single and batch images before the first gallery visit', asy
   expect(rows.map((row) => row.tile.jobId)).toEqual(['first', 'second'])
   expect(JSON.stringify(rows)).not.toContain('private-')
   await expect(
-    db.transaction('rw', db.completed, db.pending, async () => {
+    db.transaction('rw', db.completed, db.pending, db.settings, async () => {
       await saveBatchImageAndCard(owner, { ...image, jobId: 'failed' })
       throw new Error('rollback')
     })
   ).rejects.toThrow('rollback')
+  expect(
+    await db.settings.where({ name: 'pendingImageCount' }).toArray()
+  ).toMatchObject([{ generationId: 'second' }])
   expect(await db.completed.count()).toBe(2)
   expect(await tiles.count()).toBe(2)
   const idAfterRollback = await db.completed.add({

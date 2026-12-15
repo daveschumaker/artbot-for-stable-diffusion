@@ -45,17 +45,17 @@ export default async function handler(
   }
 
   if (data.event === 'IMAGE_RECEIVED_FROM_API') {
-    try {
-      updateImageCount()
-      return res.send({
-        status: 'ok'
-      })
-    } catch (err) {
-      // eh, it's okay if nothing happens.
-      return res.send({
-        status: 'ok'
-      })
+    const { generationId } = data
+    if (
+      generationId !== undefined &&
+      (typeof generationId !== 'string' ||
+        !/^[a-zA-Z0-9_-]{1,128}$/.test(generationId))
+    ) {
+      return res.status(400).json({ status: 'invalid generation' })
     }
+    const result = await updateImageCount(generationId)
+    if (result === 'failed') return res.status(502).json({ status: 'retry' })
+    return res.send({ status: result })
   }
 
   // This should be last

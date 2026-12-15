@@ -110,14 +110,17 @@ const createHorde = (waitTime = 10) => {
   }
 }
 
-const db = (page: Page, script: string) =>
-  page.evaluate(
+const db = async (page: Page, script: string) => {
+  // On reload the document can finish loading before IndexedDB is mounted.
+  await page.waitForFunction(() => !!(window as any)._artbotDb?.completed)
+  return page.evaluate(
     (source) =>
       new Function('db', `return (async () => { ${source} })()`)(
         (window as any)._artbotDb
       ),
     script
   )
+}
 
 const completedIds = (page: Page) =>
   db(
@@ -534,6 +537,61 @@ test('a reload in the middle of a batch neither resubmits nor loses images', asy
   await expect
     .poll(() => completedIds(page), { timeout: 30000 })
     .toEqual([0, 1, 2, 3].map((index) => `batch-1-img-${index}`))
+  expect(horde.submissions).toHaveLength(1)
+})
+
+test('counting survives a failed gallery write and a lost acknowledgement across reload', async ({
+  page
+}) => {
+  test.setTimeout(90000)
+  const horde = createHorde()
+  await horde.install(page)
+  const deliveries: string[] = []
+  const counted = new Set<string>()
+  let offline = true
+  await page.route('**/artbot/api/telemetry', async (route) => {
+    const { event, generationId } = route.request().postDataJSON()
+    if (event !== 'IMAGE_RECEIVED_FROM_API') return route.fallback()
+    deliveries.push(generationId)
+    counted.add(generationId)
+    if (offline) return route.abort()
+    return route.fulfill({ json: { status: 'ok' } })
+  })
+
+  await requestImages(page, 'count each result', 4)
+  await expect.poll(() => horde.submissions.length).toBe(1)
+  await page.evaluate(() => {
+    const table = (window as any)._artbotDb.completed
+    const put = table.put.bind(table)
+    table.put = (...args: any[]) => {
+      if ((window as any).allowSave) return put(...args)
+      ;(window as any).saveFailed = true
+      throw new Error('Simulated failed gallery write')
+    }
+  })
+  horde.finishAll()
+  await page.waitForFunction(() => (window as any).saveFailed)
+  expect(await completedIds(page)).toEqual([])
+  expect(deliveries).toEqual([])
+  await page.evaluate(() => {
+    ;(window as any).allowSave = true
+  })
+  await expect
+    .poll(() => completedIds(page), { timeout: 30000 })
+    .toHaveLength(4)
+  await expect.poll(() => deliveries.length).toBeGreaterThan(0)
+  expect(counted.size).toBe(1)
+  await page.reload()
+  offline = false
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect.poll(() => counted.size, { timeout: 15000 }).toBe(4)
+  expect([...counted].sort()).toEqual(await completedIds(page))
+  expect(deliveries.length).toBeGreaterThan(4)
+  await expect
+    .poll(() =>
+      db(page, "return db.settings.where({name: 'pendingImageCount'}).count()")
+    )
+    .toBe(0)
   expect(horde.submissions).toHaveLength(1)
 })
 

@@ -17,6 +17,7 @@ import {
   putCompletedImage
 } from './completedImages'
 import { db } from './dexie'
+import { queueImageCount } from './imageCounts'
 
 // Single requests also use the claim and recovery path. Only jobs with
 // batchSize use the batch-specific polling and result transactions.
@@ -276,14 +277,17 @@ export const saveBatchImageAndCard = (
   owner: BatchOwner,
   image: Record<string, any>
 ) =>
-  db.transaction('rw', db.completed, db.pending, async () => {
+  db.transaction('rw', db.completed, db.pending, db.settings, async () => {
     const request = await activeBatch(owner)
     if (!request) throw new Error('Batch is no longer active')
     const existing = await db.completed
       .where('jobId')
       .equals(image.jobId)
       .first()
-    if (!existing) await putCompletedImage(image)
+    if (!existing) {
+      await putCompletedImage(image)
+      await queueImageCount(image.jobId)
+    }
     const saved = existing ?? image
     const ids: string[] = request.batchSavedIds ?? []
     if (!ids.includes(image.jobId)) {

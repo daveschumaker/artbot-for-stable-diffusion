@@ -31,6 +31,7 @@ describe('updateImageCount', () => {
     expect(fetch).toHaveBeenCalledWith('https://status.example.test/status', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: expect.any(AbortSignal),
       body: JSON.stringify({ type: 'image', service: 'ArtBot_v1' })
     })
   })
@@ -61,11 +62,31 @@ describe('updateImageCount', () => {
     expect(jest.getTimerCount()).toBe(0)
   })
 
-  it('ignores a failed request', async () => {
+  it('sends a stable digest for each saved generation', async () => {
     process.env.ARTBOT_STATUS_API = 'https://status.example.test'
-    global.fetch = jest.fn().mockRejectedValue(new Error('offline'))
+    const { updateImageCount } = load()
+    for (const id of ['first', 'second', 'first']) {
+      expect(await updateImageCount(id)).toBe('ok')
+    }
+    const bodies = (fetch as jest.Mock).mock.calls.map(([, options]) =>
+      JSON.parse(options.body)
+    )
+    expect(bodies[0]).toEqual({
+      service: 'ArtBot_v1',
+      type: 'image_saved',
+      eventId: expect.stringMatching(/^[a-f0-9]{64}$/)
+    })
+    expect(bodies[0]).toEqual(bodies[2])
+    expect(bodies[0]).not.toEqual(bodies[1])
+  })
 
-    expect(() => load().updateImageCount()).not.toThrow()
-    await Promise.resolve()
+  it('reports rejected and unreachable requests so the client can retry', async () => {
+    process.env.ARTBOT_STATUS_API = 'https://status.example.test'
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: false })
+      .mockRejectedValueOnce(new Error('offline'))
+    expect(await load().updateImageCount('first')).toBe('failed')
+    expect(await load().updateImageCount('first')).toBe('failed')
   })
 })

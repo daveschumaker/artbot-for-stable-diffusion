@@ -1392,6 +1392,9 @@ describe('batched image requests', () => {
       ])
 
       expect(await savedImages()).toHaveLength(3)
+      expect(
+        await app.dexie.settings.where({ name: 'pendingImageCount' }).count()
+      ).toBe(3)
       await waitFor(async () => {
         expect(await app.dexie.pending.count()).toBe(3)
       })
@@ -1405,9 +1408,12 @@ describe('batched image requests', () => {
         .mockRejectedValueOnce(new DOMException('Full', 'QuotaExceededError'))
       expect(await poll()).toEqual({ success: false })
       expect(await savedImages()).toHaveLength(0)
+      const counts = app.dexie.settings.where({ name: 'pendingImageCount' })
+      expect(await counts.count()).toBe(0)
       expect(await app.dexie.pending.count()).toBe(1)
       app.appStore.setStorageQuotaLimit(false)
       await poll()
+      expect(await counts.count()).toBe(2)
       const cards = await app.dexie.pending.toArray()
       expect(cards).toHaveLength(2)
       for (const card of cards) {

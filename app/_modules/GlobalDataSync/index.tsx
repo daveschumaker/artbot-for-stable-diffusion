@@ -1,6 +1,8 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import { startImageCountSync } from 'app/_db/imageCounts'
 import { useStore } from 'statery'
 import { availableModelsQuery } from 'app/_api/client_fetchModelsAvailableV2'
 import { modelDetailsQuery } from 'app/_api/client_fetchModelDetailsV2'
@@ -21,6 +23,7 @@ const REFRESH_MS = 60 * 1000
  * the rest of the app reads.
  */
 export default function GlobalDataSync() {
+  useEffect(startImageCountSync, [])
   const active = useIsAppActive()
   const { loggedIn, worker_ids } = useStore(userInfoStore)
   const workerIds = worker_ids ?? []
