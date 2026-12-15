@@ -96,6 +96,7 @@ test('gallery loads thumbnails and a single count before fetching the viewer on 
       Array.from({ length: 1000 }, (_, i) => ({
         ...fixture,
         jobId: 'tile-' + i,
+        parentJobId: 'batch-' + Math.floor(i / 5),
         prompt: 'gallery tile ' + i,
         timestamp: 1700000000000 + i,
         upscaled: i % 10 === 0
@@ -124,19 +125,53 @@ test('gallery loads thumbnails and a single count before fetching the viewer on 
   await expect(page.getByRole('tooltip')).toContainText('gallery tile 999')
   await page.locator('a[href="/artbot/image/tile-998"] img').hover()
   await expect(page.getByRole('tooltip')).toContainText('gallery tile 998')
+  await page.evaluate(() => {
+    const app = window as any
+    app.originalReads = []
+    app._artbotDb.completed.hook('reading', (row: any) => {
+      if (row) app.originalReads.push(row.jobId)
+      return row
+    })
+  })
+  expect(
+    await tile.evaluate((img: HTMLImageElement) => img.src.split(',')[1])
+  ).toBe(realImages[0].thumbnail)
   await tile.click()
   const image = page.locator('#image-modal #image-src img').first()
   await expect(image).toHaveAttribute('alt', 'gallery tile 999')
+  await expect(
+    page.locator('#image-params-wrapper img').first()
+  ).toHaveAttribute('src', /^data:image\//)
+  expect(
+    await image.evaluate((img: HTMLImageElement) => img.src.split(',')[1])
+  ).toBe(realImages[0].base64String)
+  expect(await page.evaluate(() => (window as any).originalReads)).toEqual([
+    'tile-999'
+  ])
   await page.keyboard.press('ArrowRight')
   await expect(image).toHaveAttribute('alt', 'gallery tile 998')
   await page.keyboard.press('ArrowLeft')
   await expect(image).toHaveAttribute('alt', 'gallery tile 999')
+  // Dispatch before either asynchronous original lookup can finish.
+  await page.evaluate(() => {
+    for (let i = 0; i < 2; i++)
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+  })
+  await expect(image).toHaveAttribute('alt', 'gallery tile 997')
   await page.keyboard.press('Escape')
   await expect(image).toHaveCount(0)
   await expect
     .poll(() => page.evaluate(() => (window as any).galleryCounts))
     .toBe(2)
   expect(viewer).toHaveLength(1)
+  const readIds: string[] = await page.evaluate(
+    () => (window as any).originalReads
+  )
+  expect([...new Set(readIds)].sort()).toEqual([
+    'tile-997',
+    'tile-998',
+    'tile-999'
+  ])
 
   await page.getByTitle('Filter images', { exact: true }).click()
   await page.getByRole('button', { name: 'Show upscaled' }).click()
@@ -158,6 +193,8 @@ test('gallery loads thumbnails and a single count before fetching the viewer on 
   await page.goBack()
   await expect(page.locator('a[href="/artbot/image/tile-490"]')).toBeVisible()
   expect(await page.evaluate(() => (window as any).galleryCounts)).toBe(2)
+  // Sorting and returning to warm pages should not reread the originals.
+  expect(await page.evaluate(() => (window as any).galleryReads)).toBe(50)
 
   // A committed change should refresh the open page without navigation.
   await page.evaluate(async () => {

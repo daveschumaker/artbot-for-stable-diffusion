@@ -9,27 +9,16 @@ import GalleryImageLink from './GalleryImageLink'
 import Image from './Image'
 import styles from './galleryTiles.module.css'
 
-type GalleryImage = {
-  id: string
-  jobId: string
-  favorited: boolean
-  base64String: string
-  thumbnail?: string
-  width?: number
-  height?: number
-  prompt: string
-  sampler: string
-  models?: string[]
-}
+import type { GalleryPreview } from 'app/_db/galleryPreviews'
 
 interface GalleryTilesProps {
-  images: GalleryImage[]
+  images: GalleryPreview[]
   grid: boolean
   selecting: boolean
-  selection: string[]
+  selection: number[]
   onImageClick: (
     event: MouseEvent<HTMLElement>,
-    id: string,
+    id: number,
     jobId: string
   ) => void
 }
@@ -64,7 +53,7 @@ function GalleryTiles({
           <Image
             key={image.jobId}
             id={'image_' + image.id}
-            preview={image.thumbnail || image.base64String}
+            preview={image.preview}
             width={image.width}
             height={image.height}
             loading={index < 4 ? 'eager' : 'lazy'}
@@ -104,7 +93,7 @@ function GalleryTiles({
                 className={`${tooltipStyles.tooltip} font-mono text-xs break-words`}
               >
                 <div className="mb-2">{image.prompt}</div>
-                {image.models && <div>Model: {image.models[0]}</div>}
+                {image.model && <div>Model: {image.model}</div>}
                 <div>Sampler: {image.sampler}</div>
               </div>
             )

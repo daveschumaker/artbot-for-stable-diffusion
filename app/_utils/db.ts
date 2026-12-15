@@ -1,3 +1,4 @@
+import Dexie from 'dexie'
 import type { ExportProgress } from 'dexie-export-import/dist/export'
 
 import { db } from 'app/_db/dexie'
@@ -7,7 +8,7 @@ import {
   setUnsupportedBrowser
 } from 'app/_store/appStore'
 import { JobStatus } from '_types'
-import { filteredGalleryPage } from 'app/_db/galleryIndex'
+import { filteredGalleryPage, galleryPreviews } from 'app/_db/galleryIndex'
 import {
   deletePendingJobs,
   setPendingJob,
@@ -25,6 +26,8 @@ import {
   activeBatchSubmissions,
   submissionLockName
 } from './batchSubmissionOwner'
+
+export { galleryPreviewPage as fetchGalleryPage } from 'app/_db/galleryIndex'
 
 interface ThumbnailProgress {
   total: number
@@ -235,8 +238,17 @@ export const deleteInvalidPendingJobs = async () => {
   })
 }
 
-export const bulkDeleteImages = async (images: Array<string>) => {
+export const bulkDeleteImages = async (images: Array<number | string>) => {
   return db.completed.bulkDelete(images)
+}
+
+export async function* selectedGalleryImages(ids: number[]) {
+  const library = db
+  for (const id of ids) {
+    const image = await library.completed.get(id)
+    if (!image) throw new Error('A selected image is no longer available.')
+    yield image
+  }
 }
 
 export const countCompletedJobs = async () => {
@@ -275,30 +287,6 @@ export const filterCompletedJobs = async ({
     limit
   })
   return images
-}
-
-export async function fetchGalleryPage({
-  limit,
-  offset,
-  sort,
-  filterType,
-  model
-}: {
-  limit: number
-  offset: number
-  sort: string
-  filterType: string
-  model: string
-}) {
-  if (filterType === 'all') {
-    const [images, totalImages] = await Promise.all([
-      fetchCompletedJobs({ limit, offset, sort }),
-      imageCount()
-    ])
-    return { images, totalImages }
-  }
-
-  return filteredGalleryPage({ limit, offset, sort, filterType, model })
 }
 
 export const fetchCompletedJobs = async ({
@@ -366,6 +354,25 @@ export const getParentJobDetails = async (jobId: string) => {
     (await fetchRelatedImages(jobId, 1, 'normal')) || []
   const details: CreateImageRequest = results[0] || {}
   return details
+}
+
+export async function firstRelatedImageId(
+  parentJobId: string
+): Promise<number | undefined> {
+  const [id] = await db.completed
+    .where('parentJobId')
+    .equals(parentJobId)
+    .limit(1)
+    .primaryKeys()
+  return id
+}
+
+export async function parentPreview(parentJobId: string, currentId?: number) {
+  const library = db
+  const id = await firstRelatedImageId(parentJobId)
+  if (id === undefined || id === currentId || library !== db) return
+  const [parent] = await galleryPreviews().read(library, [id])
+  return parent
 }
 
 export const getPendingJobDetails = async (jobId: string) => {
@@ -640,6 +647,19 @@ export const acknowledgeBatch = async (
   return row
 }
 
+// Only a committed generation can seed the gallery. Keep rollback and failed
+// batch-card writes from exposing an image that was never saved.
+async function putCompletedImage(image: Record<string, any>) {
+  const library = db
+  const id = await library.completed.put(image)
+  if (!image.thumbnail || !image.jobId) return
+  Dexie.currentTransaction?.on('complete', () => {
+    if (db === library && library.isOpen()) {
+      galleryPreviews().remember({ ...image, id, jobId: image.jobId })
+    }
+  })
+}
+
 export const addCompletedJobToDexie = async (imageDetails = {}) => {
   try {
     await db.transaction('rw', db.completed, async () => {
@@ -647,7 +667,7 @@ export const addCompletedJobToDexie = async (imageDetails = {}) => {
       if (jobId && (await db.completed.where('jobId').equals(jobId).first())) {
         return
       }
-      await db.completed.put(Object.assign({}, imageDetails))
+      await putCompletedImage(Object.assign({}, imageDetails))
     })
   } catch (err: any) {
     console.log(`Uh oh! An error occurred!`)
@@ -692,7 +712,7 @@ export const saveBatchImageAndCard = (
       ![JobStatus.Queued, JobStatus.Processing].includes(request.jobStatus)
     )
       throw new Error('Batch is no longer active')
-    if (!existing) await db.completed.put(image)
+    if (!existing) await putCompletedImage(image)
     const ids: string[] = request.batchSavedIds ?? []
     if (!ids.includes(image.jobId)) {
       await db.pending.update(owner.id, {

@@ -10,7 +10,7 @@ import useGalleryPage from './useGalleryPage'
 import useGalleryImageModal from 'app/_pages/ImagesPage/useGalleryImageModal'
 
 import PageTitle from 'app/_components/PageTitle'
-import { bulkDeleteImages } from 'app/_utils/db'
+import { bulkDeleteImages, selectedGalleryImages } from 'app/_utils/db'
 import { db } from 'app/_db/dexie'
 import { onGalleryChange, prepareGalleryFilters } from 'app/_db/galleryIndex'
 import { trackEvent } from 'app/_api/telemetry'
@@ -172,9 +172,9 @@ const ImagesPage = () => {
   const maxOffset = Math.min(offset + LIMIT, totalImages)
 
   const handleImageClick = useCallback(
-    (e: any, id: string, jobId: string) => {
-      let newArray: Array<string> = [...componentState.deleteSelection]
+    (e: React.MouseEvent<HTMLElement>, id: number, jobId: string) => {
       if (componentState.deleteMode) {
+        const newArray: number[] = [...componentState.deleteSelection]
         const index = newArray.indexOf(id)
         if (index >= 0) {
           newArray.splice(index, 1)
@@ -207,19 +207,11 @@ const ImagesPage = () => {
 
     setComponentState({ showDownloadModal: true })
 
-    const imagesToDownload: Array<any> = []
-
-    componentState.deleteSelection.forEach((id: number) => {
-      images.filter(async (image: any) => {
-        if (image.id === id) {
-          imagesToDownload.push(image)
-        }
-      })
-    })
-
     try {
       const { downloadImages } = await import('app/_utils/imageUtils')
-      await downloadImages({ imageArray: imagesToDownload })
+      await downloadImages({
+        imageArray: selectedGalleryImages(componentState.deleteSelection)
+      })
     } catch (error) {
       showErrorToast({
         message: 'Unable to download images. ' + (error as Error).message
@@ -243,9 +235,9 @@ const ImagesPage = () => {
   }
 
   const handleSelectAll = () => {
-    let delArray: Array<string> = [...componentState.deleteSelection]
+    const delArray: number[] = [...componentState.deleteSelection]
 
-    images.forEach((image: { id: string }) => {
+    images.forEach((image) => {
       if (delArray.indexOf(image.id) === -1) {
         delArray.push(image.id)
       }
