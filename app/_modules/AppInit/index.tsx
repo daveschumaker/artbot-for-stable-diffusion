@@ -29,7 +29,7 @@ export default function AppInit() {
   const searchParams = useSearchParams()
   const sharedKey = searchParams?.get('shared_key')
 
-  const init = async () => {
+  const init = async (signal: AbortSignal) => {
     const apiKey = AppSettings.get('apiKey')
 
     // Order here is important.
@@ -38,6 +38,7 @@ export default function AppInit() {
     // will use to lookup user details
     if (sharedKey && !apiKey) {
       const { success } = await handleApiKeyLogin(sharedKey)
+      if (signal.aborted) return
       if (success)
         showSuccessToast({
           message: 'Successfully logged in with shared API key!'
@@ -46,8 +47,9 @@ export default function AppInit() {
 
     initAppSettings()
     initDb()
-    initPendingJobService()
-    initializePrimaryWindowOnLoad()
+    void initPendingJobService(signal)
+    const stopPrimary = initializePrimaryWindowOnLoad()
+    signal.addEventListener('abort', stopPrimary, { once: true })
 
     const useAllowedWorkers = AppSettings.get('useAllowedWorkers') || false
     const useBlockedWorkers = AppSettings.get('useBlockedWorkers') || false
@@ -66,19 +68,19 @@ export default function AppInit() {
   }
 
   useEffectOnce(() => {
-    let stopped = false
+    const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     const start = () => {
-      if (stopped) return
+      if (controller.signal.aborted) return
       if (backupBusy()) {
         timer = setTimeout(start, 250)
         return
       }
-      init()
+      void init(controller.signal)
     }
     start()
     return () => {
-      stopped = true
+      controller.abort()
       clearTimeout(timer)
     }
   })

@@ -6,7 +6,6 @@ import DeferredCard from 'app/_modules/PendingPanel/DeferredCard'
 import PendingItem from 'app/_pages/PendingPage/PendingItem'
 import usePendingImageModal from '../usePendingImageModal'
 import { deletePendingJob } from 'app/_controllers/pendingJobsCache'
-import { fetchPendingImageJobs } from 'app/_controllers/pendingJobsController'
 
 const FOOTER_HEIGHT_PX = 66
 const MOBILE_FOOTER_PX = 66
@@ -25,7 +24,6 @@ export default function VirtualListContainer({
 
   const onClosePanel = async (jobId: string) => {
     await deletePendingJob(jobId)
-    fetchPendingImageJobs()
   }
 
   const renderRow = ({ index }: { index: any }) => {

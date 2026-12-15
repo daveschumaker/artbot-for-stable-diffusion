@@ -20,6 +20,7 @@ jest.mock('app/_api/telemetry', () => ({
 }))
 
 jest.mock('app/_utils/primaryWindow', () => ({
+  onPrimaryTakeover: () => () => {},
   pageHasFocus: () => true,
   pageIsPrimaryWindow: () => true,
   pageIsVisible: () => true
@@ -231,7 +232,6 @@ describe('batched image requests', () => {
 
   const queue = async (overrides = {}) => {
     await app.pendingUtils.createPendingJob(request(overrides))
-    await app.controller.fetchPendingImageJobs()
   }
 
   const submitAll = async () => {
@@ -292,7 +292,6 @@ describe('batched image requests', () => {
         const expected = useMultiSteps ? [4, 4, 4, 4] : [4, 4]
         expect(summarizeSubmission(options).images).toBe(expected.length * 4)
         await app.createImageJob(request(options))
-        await app.controller.fetchPendingImageJobs()
         await submitAll()
         expect(horde.submissions.map((body) => body.params.n)).toEqual(expected)
       }
@@ -488,7 +487,6 @@ describe('batched image requests', () => {
       await app.createImageJob(
         request({ numImages: 3, useMultiSteps: true, multiSteps: '10,20' })
       )
-      await app.controller.fetchPendingImageJobs()
 
       expect(
         allCached()
@@ -509,7 +507,6 @@ describe('batched image requests', () => {
         jobStatus: JobStatus.Waiting
       })
       await app.cache.initLoadPendingJobsFromDb()
-      await app.controller.fetchPendingImageJobs()
       await submitAll()
 
       expect(horde.submissions).toHaveLength(1)
@@ -524,7 +521,6 @@ describe('batched image requests', () => {
         jobStatus: JobStatus.Waiting
       })
       await app.cache.initLoadPendingJobsFromDb()
-      await app.controller.fetchPendingImageJobs()
       await submitAll()
 
       expect(horde.submissions[0].params.n).toBe(20)
@@ -544,7 +540,6 @@ describe('batched image requests', () => {
         horde.fetch.mock.calls.filter(([url]) => url.includes('/check/'))
       ).toHaveLength(5)
       expect(await savedImages()).toHaveLength(20)
-      await app.controller.fetchPendingImageJobs()
       await app.controller.createImageJobs()
       expect(horde.submissions).toHaveLength(5)
     })
@@ -561,16 +556,19 @@ describe('batched image requests', () => {
     })
 
     it('reconciles a batch submitted after this tab opened', async () => {
-      await app.controller.fetchPendingImageJobs()
       await queue({ numImages: 3 })
       await submitAll()
-      app.cache.resetPendingCache()
-      horde.finishAll('horde-1')
-      window.dispatchEvent(new Event('focus'))
-      await app.controller.fetchPendingImageJobs()
-      await app.controller.checkMultiPendingJobs()
-      expect(await savedImages()).toHaveLength(3)
-      expect(horde.submissions).toHaveLength(1)
+      const service = new AbortController()
+      await app.controller.initPendingJobService(service.signal)
+      try {
+        app.cache.resetPendingCache()
+        horde.finishAll('horde-1')
+        window.dispatchEvent(new Event('focus'))
+        await waitFor(async () => expect(await savedImages()).toHaveLength(3))
+        expect(horde.submissions).toHaveLength(1)
+      } finally {
+        service.abort()
+      }
     })
 
     it.each(['cancel', 'retry', 'removed', 'superseded'])(
@@ -706,8 +704,9 @@ describe('batched image requests', () => {
           app = load()
           stubBrowserImageHelpers()
           await app.cache.initLoadPendingJobsFromDb()
+        } else {
+          await app.controller.recoverClaims()
         }
-        await app.controller.fetchPendingImageJobs()
         await submitAll()
         expect(app.cache.getPendingJob('horde-1').jobStatus).toBe(
           JobStatus.Queued
@@ -788,7 +787,6 @@ describe('batched image requests', () => {
         )
       await app.controller.checkMultiPendingJobs()
       expect(await savedImages()).toHaveLength(2)
-      await app.controller.fetchPendingImageJobs()
       await app.controller.checkMultiPendingJobs()
       expect(await savedImages()).toHaveLength(5)
     })
@@ -1142,7 +1140,6 @@ describe('batched image requests', () => {
 
       // Retry, as the pending page does.
       app.cache.updatePendingJobV2({ ...row, jobStatus: JobStatus.Waiting })
-      await app.controller.fetchPendingImageJobs()
       await submitAll()
 
       expect(horde.submissions).toHaveLength(2)
@@ -1329,7 +1326,6 @@ describe('batched image requests', () => {
       expect(failed.batchKudosTotal).toBe(20)
       expect(failed.batchResult).toBeUndefined()
       await app.batchJobs.retryBatchJob(failed)
-      await app.controller.fetchPendingImageJobs()
       await submitAll()
       expect(horde.submissions.map((body) => body.params.n)).toEqual([2, 1])
       mockImages.validUrls = null
@@ -1552,7 +1548,6 @@ describe('batched image requests', () => {
             true
           )
         }
-        await app.controller.fetchPendingImageJobs()
         await app.controller.checkMultiPendingJobs()
         expect(aborted).toBe(true)
         expect(
@@ -1772,7 +1767,6 @@ describe('batched image requests', () => {
           horde.fetch.mockResolvedValueOnce(response(429, {}))
           await app.controller.createImageJobs()
           const calls = horde.fetch.mock.calls.length
-          await app.controller.fetchPendingImageJobs()
           await app.controller.createImageJobs()
           expect(horde.fetch).toHaveBeenCalledTimes(calls)
           expect(allCached()[0].jobStatus).toBe(JobStatus.Waiting)
@@ -1848,7 +1842,6 @@ describe('batched image requests', () => {
         batchSize: 2,
         batchSavedIds: ['x']
       })
-      await app.controller.fetchPendingImageJobs()
       const reroll = allCached().find(
         (job) => job.jobStatus === JobStatus.Waiting
       )

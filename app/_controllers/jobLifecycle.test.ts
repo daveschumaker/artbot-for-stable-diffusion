@@ -164,7 +164,6 @@ describe('image job lifecycle', () => {
 
   const queueJobs = async (overrides = {}) => {
     await app.pendingUtils.createPendingJob(request(overrides))
-    await app.controller.fetchPendingImageJobs()
   }
 
   const submitJob = async (overrides = {}) => {
@@ -253,10 +252,9 @@ describe('image job lifecycle', () => {
       requestedAt: Date.now()
     })
     await app.cache.initLoadPendingJobsFromDb()
-    await app.controller.fetchPendingImageJobs()
     const clock = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 180000)
     try {
-      await app.controller.fetchPendingImageJobs()
+      await app.controller.recoverClaims()
       expect(app.cache.getPendingJob('interrupted').jobStatus).toBe(
         JobStatus.Error
       )
