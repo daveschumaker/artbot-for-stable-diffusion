@@ -1,38 +1,28 @@
-import CreateImageRequest from 'app/_data-models/CreateImageRequest'
-import { useCallback, useEffect, useState } from 'react'
-import { getParentJobDetails } from 'app/_utils/db'
+import { useEffect, useState } from 'react'
+import { parentPreview } from 'app/_utils/db'
 import { IconPhotoUp } from '@tabler/icons-react'
 import ImageSquare from 'app/_modules/ImageSquare'
 
 export default function ParentImage({
-  jobId = '',
+  imageId,
   parentJobId
 }: {
-  jobId?: string
+  imageId?: number
   parentJobId: string
 }) {
   const [parentImage, setParentImage] = useState('')
 
-  const fetchParentJobDetails = useCallback(async () => {
-    const details: CreateImageRequest = await getParentJobDetails(parentJobId)
-
-    if (jobId === details.jobId) {
-      setParentImage('')
-      return
-    }
-
-    if (details.base64String) {
-      setParentImage(details.base64String)
-    }
-  }, [jobId, parentJobId])
-
   useEffect(() => {
-    if (!parentJobId) {
-      return
+    let active = true
+    setParentImage('')
+    if (!parentJobId) return
+    parentPreview(parentJobId, imageId).then((parent) => {
+      if (active && parent) setParentImage(parent.preview)
+    })
+    return () => {
+      active = false
     }
-
-    fetchParentJobDetails()
-  }, [fetchParentJobDetails, parentJobId])
+  }, [imageId, parentJobId])
 
   if (!parentImage) {
     return null

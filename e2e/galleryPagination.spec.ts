@@ -100,9 +100,19 @@ test('pagination visits every image once and preserves a partial last page on re
   ).toBe(175)
 })
 
+// A cold index scan also supplies the previews. Reload to keep only the
+// saved filter metadata and the 50 previews from the first unfiltered page.
+async function loadWithSavedIndex(page: Page) {
+  await filter(page, 'Show favorited')
+  await expectRows(page, newest.filter((row) => row.favorited).slice(0, 50))
+  await page.goto('/artbot/images')
+  await expectRows(page, newest.slice(0, 50))
+}
+
 test('a slow filter keeps the current page visible and cannot replace a newer choice', async ({
   page
 }) => {
+  await loadWithSavedIndex(page)
   await page.evaluate(() => {
     const app = window as any
     const table = app._artbotDb.completed
@@ -145,6 +155,7 @@ test('a slow filter keeps the current page visible and cannot replace a newer ch
 test('a filter can finish before the router observes the history change', async ({
   page
 }) => {
+  await loadWithSavedIndex(page)
   await page.evaluate(() => {
     // Change the address bar immediately, but hold back Next's notification.
     const push = history.pushState
@@ -165,13 +176,16 @@ test('a filter can finish before the router observes the history change', async 
   await filter(page, 'Show favorited')
   const favorites = newest.filter((row) => row.favorited)
   await expectRows(page, favorites.slice(0, 50))
+  expect(await page.evaluate(() => (window as any).filterReads)).toBe(1)
   await page.evaluate(() => history.replaceState(null, '', location.href))
   await showPage(page, 2, favorites)
+  expect(await page.evaluate(() => (window as any).filterReads)).toBe(2)
   await page.goBack()
   await expectRows(page, favorites.slice(0, 50))
   await page.goForward()
   await expectRows(page, favorites.slice(50))
-  expect(await page.evaluate(() => (window as any).filterReads)).toBe(4)
+  // Both pages are now warm. History navigation needs no original records.
+  expect(await page.evaluate(() => (window as any).filterReads)).toBe(2)
 })
 
 test('both layouts reuse tile links and replace only changed previews', async ({
@@ -268,7 +282,8 @@ test('a filtered reload reads one page of images from the saved index', async ({
   await expectRows(page, favorites.slice(0, 50))
   expect(await reads()).toEqual({
     ...before,
-    rows: before.rows + 50,
+    // 17 of the 50 favorites already appear on the unfiltered page.
+    rows: before.rows + 33,
     snapshots: 1
   })
 })

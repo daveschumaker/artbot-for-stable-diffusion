@@ -44,6 +44,8 @@ import {
   getPrompts,
   imageCount,
   pendingCount,
+  saveBatchImageAndCard,
+  selectedGalleryImages,
   setDefaultPrompt,
   updateAllPendingJobs,
   updateCompletedJob,
@@ -250,10 +252,134 @@ describe('completed images', () => {
   })
 })
 
+describe('gallery previews', () => {
+  const query = {
+    filterType: 'all',
+    model: '',
+    limit: 50,
+    offset: 0,
+    sort: 'new'
+  }
+  const image = {
+    jobId: 'preview',
+    timestamp: 10,
+    prompt: 'first',
+    thumbnail: 'thumb',
+    base64String: 'original',
+    source_image: 'private',
+    source_mask: 'mask',
+    canvasData: { large: true },
+    favorited: true
+  }
+
+  it('seeds only preview fields from committed single and batch generations', async () => {
+    await addCompletedJobToDexie(image)
+    const request = { jobId: 'owner', jobStatus: JobStatus.Processing }
+    const id = await db.pending.add(request)
+    await saveBatchImageAndCard(
+      { id, jobId: request.jobId },
+      {
+        ...image,
+        jobId: 'batch',
+        timestamp: 11
+      }
+    )
+    const reads = jest.spyOn(db.completed, 'bulkGet')
+    try {
+      const page = await fetchGalleryPage(query)
+      expect(jobIds(page.images)).toEqual(['batch', 'preview'])
+      expect(reads).not.toHaveBeenCalled()
+      expect(page.images[0].preview).toBe('thumb')
+      expect(JSON.stringify(page.images)).not.toMatch(
+        /original|private|mask|canvasData/
+      )
+    } finally {
+      reads.mockRestore()
+    }
+  })
+
+  it('fetches only uncached records and drops edits, deletes and replaced IDs', async () => {
+    const a = await db.completed.add({ ...image })
+    const b = await db.completed.add({
+      ...image,
+      timestamp: 11,
+      jobId: 'other'
+    })
+    const reads = jest.spyOn(db.completed, 'bulkGet')
+    try {
+      await fetchGalleryPage({ ...query, limit: 1 })
+      expect(reads).toHaveBeenLastCalledWith([b])
+      expect(jobIds((await fetchGalleryPage(query)).images)).toEqual([
+        'other',
+        'preview'
+      ])
+      expect(reads).toHaveBeenLastCalledWith([a])
+      await fetchGalleryPage({ ...query, sort: 'old' })
+      expect(reads).toHaveBeenCalledTimes(2)
+      await db.completed.update(a, { thumbnail: 'updated', favorited: false })
+      expect((await fetchGalleryPage(query)).images[1]).toMatchObject({
+        preview: 'updated',
+        favorited: false
+      })
+      expect(reads).toHaveBeenCalledTimes(3)
+      expect(reads).toHaveBeenLastCalledWith([a])
+      await db.completed.delete(b)
+      await db.completed.add({
+        ...image,
+        id: b,
+        timestamp: 12,
+        jobId: 'replacement'
+      })
+      expect(jobIds((await fetchGalleryPage(query)).images)).toEqual([
+        'replacement',
+        'preview'
+      ])
+    } finally {
+      reads.mockRestore()
+    }
+  })
+
+  it('uses previews from the filter scan, then fetches ZIP originals one at a time', async () => {
+    const a = await db.completed.add({ ...image })
+    const b = await db.completed.add({
+      ...image,
+      jobId: 'second',
+      timestamp: 11
+    })
+    const read = jest.fn((row) => row)
+    db.completed.hook('reading', read)
+    try {
+      const page = await fetchGalleryPage({ ...query, filterType: 'favorited' })
+      expect(page.images.map((tile) => tile.preview)).toEqual([
+        'thumb',
+        'thumb'
+      ])
+      await fetchGalleryPage(query)
+      expect(read).toHaveBeenCalledTimes(2)
+      const selected = selectedGalleryImages([b, a])
+      expect((await selected.next()).value).toMatchObject({
+        jobId: 'second',
+        base64String: 'original'
+      })
+      expect(read).toHaveBeenCalledTimes(3)
+      expect((await selected.next()).value).toMatchObject({
+        jobId: 'preview',
+        source_mask: 'mask'
+      })
+      expect(read).toHaveBeenCalledTimes(4)
+    } finally {
+      db.completed.hook('reading').unsubscribe(read)
+    }
+  })
+})
+
 describe('gallery filters', () => {
   beforeEach(seedCompleted)
 
   it('shares the first scan and only reads visible rows on subsequent filters', async () => {
+    // Start with a cold index, independent of previous gallery queries.
+    db.close()
+    await db.open()
     const read = jest.fn((row) => row)
     db.completed.hook('reading', read)
     try {

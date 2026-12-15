@@ -199,7 +199,7 @@ const ImageDetails = ({
         <div className="text-[16px] tablet:text-[18px] px-4 w-full max-w-[768px] gap-4 flex flex-row mb-3">
           {imageDetails.parentJobId && (
             <ParentImage
-              jobId={imageDetails.jobId}
+              imageId={imageDetails.id}
               parentJobId={imageDetails.parentJobId}
             />
           )}

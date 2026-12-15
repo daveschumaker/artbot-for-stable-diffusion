@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
 import NiceModal from '@ebay/nice-modal-react'
-import type CreateImageRequest from 'app/_data-models/CreateImageRequest'
+import type { GalleryPreview } from 'app/_db/galleryPreviews'
+import { getImageDetails } from 'app/_utils/db'
 import { showErrorToast } from 'app/_utils/notificationUtils'
 import {
   setImageDetailsModalOpen,
   updateAdEventTimestamp
 } from 'app/_store/appStore'
 
-type Selection = { images: CreateImageRequest[]; jobId: string }
+type Selection = { images: GalleryPreview[]; jobId: string }
 
 export default function useGalleryImageModal(refresh: () => void) {
   const [selection, select] = useState<Selection | null>(null)
@@ -23,36 +24,51 @@ export default function useGalleryImageModal(refresh: () => void) {
     setImageDetailsModalOpen(true)
 
     const cancel = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') select(null)
+      if (event.key === 'Escape') {
+        active = false
+        select(null)
+      }
     }
     window.addEventListener('keydown', cancel)
 
-    import('app/_modules/ImageModal')
-      .then(({ default: ImageModal }) => {
-        // Another tile, Escape or navigation can supersede a slow download.
-        if (!active) return
+    // Fetch just the requested original alongside the viewer module. Keep
+    // the cursor ahead of outstanding reads when arrow keys repeat.
+    const viewer = import('app/_modules/ImageModal')
+    let cursor = index
+    let request = 0
+    async function show(i: number) {
+      if (!active || !images[i]) return
+      cursor = i
+      const ticket = ++request
+      const tile = images[i]
+      try {
+        const [{ default: ImageModal }, imageDetails] = await Promise.all([
+          viewer,
+          getImageDetails(tile.jobId)
+        ])
+        if (!active || ticket !== request) return
+        if (imageDetails?.id !== tile.id) throw new Error('Image changed')
         window.removeEventListener('keydown', cancel)
         remove = () => NiceModal.remove(ImageModal)
-        function show(i: number) {
-          if (!active || !images[i]) return
-          NiceModal.show(ImageModal, {
-            imageDetails: images[i],
-            handleLoadNext: () => show(i + 1),
-            handleLoadPrev: () => show(i - 1),
-            handleClose: () => {
-              select(null)
-              updateAdEventTimestamp()
-              refresh()
-            }
-          })
-        }
-        show(index)
-      })
-      .catch(() => {
-        if (!active) return
+        NiceModal.show(ImageModal, {
+          imageDetails,
+          handleLoadNext: () => show(cursor + 1),
+          handleLoadPrev: () => show(cursor - 1),
+          handleClose: () => {
+            active = false
+            select(null)
+            updateAdEventTimestamp()
+            refresh()
+          }
+        })
+      } catch {
+        if (!active || ticket !== request) return
         select(null)
+        refresh()
         showErrorToast({ message: 'Unable to open this image. Try again.' })
-      })
+      }
+    }
+    void show(index)
 
     return () => {
       active = false

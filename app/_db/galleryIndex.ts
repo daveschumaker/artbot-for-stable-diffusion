@@ -1,6 +1,7 @@
 import Dexie, { cmp, type ObservabilitySet, RangeSet } from 'dexie'
 import { SourceProcessing } from 'app/_utils/promptUtils'
 import { db, type MySubClassedDexie } from './dexie'
+import { GalleryPreviews, type GalleryPreview } from './galleryPreviews'
 import {
   openGallerySnapshot,
   prepareGallerySnapshot,
@@ -72,6 +73,7 @@ export function onGalleryChange(
 const chunkSize = 32
 
 class GalleryIndex {
+  readonly previews = new GalleryPreviews()
   private entries = new Map<number, Metadata>()
   private ordered: Metadata[] = []
   private dirty = new Set<number>()
@@ -85,13 +87,16 @@ class GalleryIndex {
       for (const { from, to } of keys) {
         if (from !== to || typeof from !== 'number') {
           // A clear or bulk import can invalidate the whole key range.
+          this.previews.invalidate()
           this.rebuild = true
           return
         }
-        this.dirty.add(from)
+        this.previews.invalidate(from)
+        if (!this.rebuild) this.dirty.add(from)
       }
     })
     const close = () => {
+      this.previews.invalidate()
       unsubscribe()
       library.on.close.unsubscribe(close)
       if (current === this) current = undefined
@@ -118,10 +123,13 @@ class GalleryIndex {
   private async readChanges(changed: number[]) {
     for (let i = 0; i < changed.length; i += chunkSize) {
       const ids = changed.slice(i, i + chunkSize)
+      const revision = this.previews.revision
       const rows = await this.library.completed.bulkGet(ids)
       for (const id of ids) this.entries.delete(id)
       for (const row of rows) {
-        if (row) this.entries.set(row.id, metadata(row))
+        if (!row) continue
+        this.entries.set(row.id, metadata(row))
+        this.previews.remember(row, revision)
       }
     }
   }
@@ -140,8 +148,12 @@ class GalleryIndex {
       while (!this.rebuild) {
         const chunk =
           last === undefined ? table : table.where(':id').above(last)
+        const revision = this.previews.revision
         const rows = await chunk.limit(chunkSize).toArray()
-        for (const row of rows) this.entries.set(row.id, metadata(row))
+        for (const row of rows) {
+          this.entries.set(row.id, metadata(row))
+          this.previews.remember(row, revision)
+        }
         if (rows.length < chunkSize) break
         last = rows[rows.length - 1].id
       }
@@ -219,23 +231,52 @@ export function prepareGalleryFilters(totalImages: number) {
   return galleryIndex().prepare(totalImages)
 }
 
-export async function filteredGalleryPage({
-  filterType,
-  model,
-  sort,
-  offset,
-  limit
-}: {
+export function galleryPreviews() {
+  return galleryIndex().previews
+}
+
+type GalleryQuery = {
   filterType: string
   model: string
   sort: string
   offset: number
   limit: number
-}) {
-  const index = galleryIndex()
+}
+
+async function matchingPage(
+  index: GalleryIndex,
+  { filterType, model, sort, offset, limit }: GalleryQuery
+) {
   const keys = await index.matchingKeys(filterType, model)
   if (sort !== 'old') keys.reverse()
-  const page = keys.slice(offset, offset + limit)
-  const images = page.length ? await index.library.completed.bulkGet(page) : []
-  return { images: images.filter(Boolean), totalImages: keys.length }
+  return { ids: keys.slice(offset, offset + limit), totalImages: keys.length }
+}
+
+export async function filteredGalleryPage(query: GalleryQuery) {
+  const index = galleryIndex()
+  const { ids, totalImages } = await matchingPage(index, query)
+  const images = ids.length ? await index.library.completed.bulkGet(ids) : []
+  return { images: images.filter(Boolean), totalImages }
+}
+
+export async function galleryPreviewPage(
+  query: GalleryQuery
+): Promise<{ images: GalleryPreview[]; totalImages: number }> {
+  const index = galleryIndex()
+  const { library, previews } = index
+  if (query.filterType === 'all') {
+    const ordered = library.completed.orderBy('timestamp')
+    if (query.sort !== 'old') ordered.reverse()
+    const [images, totalImages] = await Promise.all([
+      ordered
+        .offset(query.offset)
+        .limit(query.limit)
+        .primaryKeys()
+        .then((ids: number[]) => previews.read(library, ids)),
+      library.completed.count()
+    ])
+    return { images, totalImages }
+  }
+  const { ids, totalImages } = await matchingPage(index, query)
+  return { images: await previews.read(library, ids), totalImages }
 }

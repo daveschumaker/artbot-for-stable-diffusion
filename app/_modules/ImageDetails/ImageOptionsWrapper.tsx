@@ -8,7 +8,7 @@ import {
   deleteCompletedImage,
   deletePendingJobFromDb,
   getImageDetails,
-  getParentJobDetails,
+  firstRelatedImageId,
   updateCompletedJob
 } from 'app/_utils/db'
 import { blobToClipboard, downloadFile } from 'app/_utils/imageUtils'
@@ -81,19 +81,16 @@ const ImageOptionsWrapper = ({
     setHasRelatedImages(false)
     if (!imageDetails.parentJobId) return
 
-    // The first record already tells us whether the group exists. Only the
-    // full image page needs the rest of the related images.
-    getParentJobDetails(imageDetails.parentJobId).then((details) => {
+    // The menu only needs the first key, never its full image record.
+    firstRelatedImageId(imageDetails.parentJobId).then((id) => {
       if (!active) return
-      setHasRelatedImages(Boolean(details.jobId))
-      setHasParentJob(
-        Boolean(details.jobId && details.jobId !== imageDetails.jobId)
-      )
+      setHasRelatedImages(id !== undefined)
+      setHasParentJob(id !== undefined && id !== imageDetails.id)
     })
     return () => {
       active = false
     }
-  }, [imageDetails.jobId, imageDetails.parentJobId])
+  }, [imageDetails.id, imageDetails.parentJobId])
 
   const handleCopyPromptClick = async () => {
     await copyEditPrompt(imageDetails)
