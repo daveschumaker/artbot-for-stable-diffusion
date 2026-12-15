@@ -235,7 +235,7 @@ test('both layouts reuse tile links and replace only changed previews', async ({
   }
 })
 
-test('a filtered reload reads one page of images from the saved index', async ({
+test('cold gallery visits read one page and reuse it after hydration', async ({
   page
 }) => {
   const favorites = newest.filter((row) => row.favorited)
@@ -274,7 +274,9 @@ test('a filtered reload reads one page of images from the saved index', async ({
   await page.goto('/artbot/images')
   await expectRows(page, newest.slice(0, 50))
   const before = await reads()
-  expect(before.snapshots).toBe(0)
+  // A fresh unfiltered page is one bounded timestamp-index getAll (or a
+  // single cursor on older browsers), with no follow-up per-image gets.
+  expect(before).toEqual({ rows: 0, scans: 1, counts: 1, snapshots: 0 })
   await page.getByTitle('Filter images', { exact: true }).click()
   await expect.poll(async () => (await reads()).snapshots).toBe(1)
   expect(await reads()).toEqual({ ...before, snapshots: 1 })

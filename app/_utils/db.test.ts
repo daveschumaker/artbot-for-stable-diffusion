@@ -307,21 +307,23 @@ describe('gallery previews', () => {
     })
     const reads = jest.spyOn(db.completed, 'bulkGet')
     try {
-      await fetchGalleryPage({ ...query, limit: 1 })
-      expect(reads).toHaveBeenLastCalledWith([b])
+      const cold = await fetchGalleryPage({ ...query, limit: 1 })
+      expect(jobIds(cold.images)).toEqual(['other'])
+      expect(cold.totalImages).toBe(2)
+      expect(reads).not.toHaveBeenCalled()
       expect(jobIds((await fetchGalleryPage(query)).images)).toEqual([
         'other',
         'preview'
       ])
       expect(reads).toHaveBeenLastCalledWith([a])
       await fetchGalleryPage({ ...query, sort: 'old' })
-      expect(reads).toHaveBeenCalledTimes(2)
+      expect(reads).toHaveBeenCalledTimes(1)
       await db.completed.update(a, { thumbnail: 'updated', favorited: false })
       expect((await fetchGalleryPage(query)).images[1]).toMatchObject({
         preview: 'updated',
         favorited: false
       })
-      expect(reads).toHaveBeenCalledTimes(3)
+      expect(reads).toHaveBeenCalledTimes(2)
       expect(reads).toHaveBeenLastCalledWith([a])
       await db.completed.delete(b)
       await db.completed.add({

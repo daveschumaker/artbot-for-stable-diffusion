@@ -1,27 +1,14 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { fetchGalleryPage } from 'app/_utils/db'
+import { galleryQuery, readGalleryPage } from 'app/_db/galleryStartup'
 
 function galleryUrl(query: URLSearchParams) {
   return query.size ? `?${query}` : window.location.pathname
 }
 
-function galleryQuery(search: string, limit: number, savedSort: string | null) {
-  const params = new URLSearchParams(search)
-  const model = params.get('model') || ''
-  const offset = Number(params.get('offset'))
-  return {
-    limit,
-    offset: Number.isSafeInteger(offset) && offset > 0 ? offset : 0,
-    sort: params.get('sort') || savedSort || 'new',
-    filterType: params.get('filter') || (model ? 'model' : 'all'),
-    model
-  }
-}
-
 async function readPage(query: ReturnType<typeof galleryQuery>) {
   try {
-    const { images, totalImages } = await fetchGalleryPage(query)
+    const { images, totalImages } = await readGalleryPage(query)
     return { images, totalImages, loadFailed: false }
   } catch {
     return { images: [], totalImages: 0, loadFailed: true }
