@@ -2,6 +2,7 @@ import { backupEntries, selectBackupFile, chooseRestoreFiles } from './backupUi'
 import { expect, test as base } from '@playwright/test'
 import {
   mockBackend,
+  expectSavedPrompt,
   finishFixtureSetup,
   createTestImage,
   trackPageErrors
@@ -67,11 +68,7 @@ test('ordinary startup renders Create before hydration and preserves typing with
   expect(
     await prompt.evaluate((field: HTMLTextAreaElement) => field.selectionStart)
   ).toBe('river at daw'.length)
-  await page.waitForFunction(async () => {
-    const settings = (window as any)._artbotDb.settings
-    const row = await settings.where('name').equals('promptInput').first()
-    return row?.setting.prompt === 'river at dawn'
-  })
+  await expectSavedPrompt(page, 'river at dawn')
   expect(errors).toEqual([])
 })
 
@@ -149,13 +146,16 @@ for (const committed of [false, true]) {
     await page
       .getByRole('button', { name: 'Prepare backup', exact: true })
       .waitFor()
-    await page.waitForFunction(async () =>
-      (await indexedDB.databases()).some(
-        (database) =>
-          database.name === 'ArtBotBackupCatalog' &&
-          (database.version || 0) >= 20
+    await expect
+      .poll(() =>
+        page.evaluate(
+          async () =>
+            (await indexedDB.databases()).find(
+              (database) => database.name === 'ArtBotBackupCatalog'
+            )?.version
+        )
       )
-    )
+      .toBeGreaterThanOrEqual(20)
     await page.evaluate(async (committed) => {
       const db: IDBDatabase = await new Promise((resolve, reject) => {
         const request = indexedDB.open('ArtBotBackupCatalog')
