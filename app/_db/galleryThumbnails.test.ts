@@ -121,6 +121,28 @@ it('backfills just the requested page and never copies fallback originals', asyn
   read.mockRestore()
 })
 
+it('keeps timestamp order across a missing middle tile and repairs only that tile', async () => {
+  await db.completed.bulkAdd([
+    { ...image, jobId: 'newest', timestamp: 3 },
+    { ...image, jobId: 'oldest', timestamp: 1 },
+    { ...image, jobId: 'middle', timestamp: 2 }
+  ])
+  const page = await galleryPreviewPage({ ...query, limit: 3 })
+  await stored(3)
+  await tiles.delete(2)
+  const ids = [1, 3, 2]
+  expect((await readThumbnails(db, ids)).map((row) => row.id)).toEqual([1, 3])
+  const read = jest.spyOn(db.completed, 'bulkGet')
+  try {
+    expect(await new GalleryPreviews().read(db, ids)).toEqual(page.images)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(read).toHaveBeenCalledWith([2])
+    await stored(3)
+  } finally {
+    read.mockRestore()
+  }
+})
+
 it('rejects late writes, aborted changes, deletions and reused IDs', async () => {
   const id = await db.completed.add({ ...image })
   const [tile] = (await galleryPreviewPage(query)).images

@@ -15,7 +15,7 @@ import { HeaderNav } from './_componentsV2/HeaderNav'
 import ModalProvider from './_modules/ModalProvider'
 import QueryProvider from './_providers/QueryProvider'
 import LibraryRecovery, { LibraryContent } from './_providers/LibraryRecovery'
-import DraftStartup from './_providers/DraftStartup'
+import StartupSync from './_providers/StartupSync'
 
 export const metadata: Metadata = {
   metadataBase: new URL(baseHost),
@@ -90,7 +90,7 @@ export default async function RootLayout({
           <ModalProvider>
             <HeaderNav />
             <LibraryRecovery>
-              <DraftStartup>
+              <StartupSync>
                 <div style={{ flex: 1, minHeight: '100vh' }}>
                   <LibraryContent>
                     <Suspense fallback={null}>
@@ -104,7 +104,7 @@ export default async function RootLayout({
                   {children}
                 </div>
                 <FooterV2 />
-              </DraftStartup>
+              </StartupSync>
             </LibraryRecovery>
           </ModalProvider>
         </QueryProvider>

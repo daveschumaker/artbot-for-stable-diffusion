@@ -1,5 +1,7 @@
 'use client'
 import { libraryStorage } from 'app/_backup/platform'
+import { useLibraryReady } from 'app/_providers/LibraryRecovery'
+import { useStartupReady } from 'app/_providers/StartupSync'
 
 import { useSwipeable } from 'react-swipeable'
 import Head from 'next/head'
@@ -31,7 +33,7 @@ import {
 import ConfirmationModal from 'app/_modules/ConfirmationModal'
 import FloatingActionButton from 'app/_components/FloatingActionButton/floatingActionButton'
 import Modal from 'app/_modules/Modal'
-import SpinnerV2 from 'app/_components/Spinner'
+import SpinnerV2 from 'app/_components/Spinner/spinner'
 import DropDownMenu, {
   DropDownMenuSeparator
 } from 'app/_components/DropDownMenu/dropDownMenu'
@@ -41,7 +43,14 @@ import Pagination from 'app/_components/Pagination'
 
 const emptyImages: never[] = []
 
-const ImagesPage = () => {
+// Let the route module start its guarded read during hydration. Only the
+// public heading can render until library recovery has finished.
+export default function ImagesPage() {
+  const ready = useLibraryReady()
+  return ready ? <Gallery /> : <PageTitle>Your images</PageTitle>
+}
+
+const Gallery = () => {
   const confirmationModal = useModal(ConfirmationModal)
   const LIMIT = AppSettings.get('imagesPerPage') || 50
 
@@ -58,6 +67,7 @@ const ImagesPage = () => {
     changingFilter,
     displayed
   } = useGalleryPage(LIMIT, savedSort, revision)
+  useStartupReady(!!page)
   const { offset, sort: sortMode, filterType: filterMode, model } = displayed
   const {
     images = emptyImages,
@@ -633,5 +643,3 @@ const ImagesPage = () => {
     </div>
   )
 }
-
-export default ImagesPage

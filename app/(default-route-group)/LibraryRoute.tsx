@@ -9,6 +9,7 @@ import PageTitle from 'app/_components/PageTitle'
 // gate their own library-dependent controls inside the page.
 const publicRoutes = new Set([
   'create',
+  'images',
   'settings',
   'about',
   'changelog',
@@ -23,7 +24,6 @@ export default function LibraryRoute({ children }: { children: ReactNode }) {
   const ready = useLibraryReady()
   if (ready || (segment && publicRoutes.has(segment))) return children
   if (segment === 'info' && !child) return children
-  if (segment === 'images') return <PageTitle>Your images</PageTitle>
   if (segment === 'pending') return <PageTitle>Image queue</PageTitle>
   return null
 }
