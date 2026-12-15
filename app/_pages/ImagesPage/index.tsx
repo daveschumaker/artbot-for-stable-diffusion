@@ -631,13 +631,15 @@ const Gallery = () => {
         )}
 
         {pagination}
-        <GalleryTiles
-          images={images}
-          grid={componentState.layoutMode === 'grid'}
-          selecting={componentState.deleteMode}
-          selection={componentState.deleteSelection}
-          onImageClick={handleImageClick}
-        />
+        {page && (
+          <GalleryTiles
+            images={images}
+            grid={componentState.layoutMode === 'grid'}
+            selecting={componentState.deleteMode}
+            selection={componentState.deleteSelection}
+            onImageClick={handleImageClick}
+          />
+        )}
         {pagination}
       </div>
     </div>

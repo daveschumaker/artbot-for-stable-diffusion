@@ -81,6 +81,67 @@ test.beforeEach(async ({ page }) => {
   await expectRows(page, newest.slice(0, 50))
 })
 
+test('the first gallery frame covers the viewport and keeps its tiles as the page fills', async ({
+  page
+}) => {
+  await page.addInitScript(() => {
+    const observer = new MutationObserver(() => {
+      const tiles = document.querySelectorAll('[data-gallery-index] img')
+      if (!tiles.length) return
+      observer.disconnect()
+      ;(window as any).initialTiles = new Map(
+        Array.from(tiles, (tile) => [tile, tile.getBoundingClientRect()])
+      )
+    })
+    observer.observe(document, { childList: true, subtree: true })
+  })
+
+  for (const grid of [false, true]) {
+    await page.setViewportSize(
+      grid ? { width: 390, height: 844 } : { width: 1280, height: 720 }
+    )
+    if (grid)
+      await page.evaluate(() => {
+        window.scrollTo(0, 0)
+        localStorage.setItem('showLayout', 'grid')
+      })
+    await page.reload()
+    await expectRows(page, newest.slice(0, 50))
+    const result = await page.evaluate(() => {
+      const initial: Map<Element, DOMRect> = (window as any).initialTiles
+      const visible = Array.from(
+        document.querySelectorAll('[data-gallery-index] img')
+      ).filter((tile) => tile.getBoundingClientRect().top < window.innerHeight)
+      return {
+        count: initial.size,
+        visible: visible.length,
+        stable: visible.every((tile) => {
+          const before = initial.get(tile)
+          const after = tile.getBoundingClientRect()
+          return (
+            before &&
+            before.width > 0 &&
+            before.height > 0 &&
+            before.x === after.x &&
+            before.y === after.y &&
+            before.width === after.width &&
+            before.height === after.height
+          )
+        })
+      }
+    })
+    expect(result.count).toBeLessThan(50)
+    expect(result.visible).toBeGreaterThan(0)
+    expect(result.stable).toBe(true)
+    const last = page.locator('[data-gallery-index="49"] img')
+    await last.scrollIntoViewIfNeeded()
+    await expect(last).toBeInViewport()
+    await expect
+      .poll(() => last.evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .toBe(64)
+  }
+})
+
 test('the first filter and layout menus work without another script download', async ({
   page
 }) => {
