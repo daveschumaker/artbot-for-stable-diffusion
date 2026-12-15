@@ -1634,14 +1634,12 @@ describe('batched image requests', () => {
       jest
         .spyOn(api, 'fetchImageFromUrl')
         .mockResolvedValue('RAW')
-        .mockImplementationOnce((url, timeout) => {
-          expect(timeout).toBe(30000)
-          return realDownload(url, 10)
-        })
+        .mockImplementationOnce((url) => realDownload(url, 10))
       const original = horde.fetch.getMockImplementation()!
       horde.fetch.mockImplementation(async (url, options) => {
         if (url.includes('r2.example.com'))
           return {
+            ok: true,
             blob: () =>
               new Promise((_resolve, reject) =>
                 options.signal.addEventListener('abort', () =>

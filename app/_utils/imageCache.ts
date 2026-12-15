@@ -15,6 +15,13 @@ export async function checkCurrentJob(job: CreateImageJob) {
   if (!isAppActive() || !job?.jobId) return
   if (isBatchRequest(job)) return checkBatchJob(job)
 
+  if (job.singleDownloadRetry) {
+    if (appInfoStore.state.storageQuotaLimit) return { success: false }
+    if (Date.now() < job.singleDownloadRetry.retryAt)
+      return { success: false, status: 'IMAGE_DOWNLOAD_RETRY' }
+    if (job.singleDownloadRetry.source) return completeSingleImage(job)
+  }
+
   const library = db
   const check = await checkImageJob(job)
   if (library !== db) return { newImage: false }

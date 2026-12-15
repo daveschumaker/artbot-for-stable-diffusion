@@ -1,4 +1,4 @@
-import { clientHeader, getApiHostServer } from 'app/_utils/appUtils'
+import { generationRequest } from './generationRequest'
 
 /**
  * Cancels a request on the Horde. `data` is the Horde's final status for the
@@ -6,8 +6,7 @@ import { clientHeader, getApiHostServer } from 'app/_utils/appUtils'
  * null if it couldn't be read.
  */
 export const deletePendingJobFromApi = async (
-  jobId: string,
-  signal?: AbortSignal
+  jobId: string
 ): Promise<{ success: boolean; data?: any; status?: number }> => {
   if (!jobId) {
     return {
@@ -16,18 +15,10 @@ export const deletePendingJobFromApi = async (
   }
 
   try {
-    const res = await fetch(
-      `${getApiHostServer()}/api/v2/generate/status/${jobId}`,
-      {
-        method: 'DELETE',
-        signal,
-        headers: {
-          'Client-Agent': clientHeader()
-        }
-      }
-    )
-    if (!res.ok) return { success: false, status: res.status }
-    return { success: true, data: await res.json() }
+    const { ok, status, data } = await generationRequest(`status/${jobId}`, {
+      method: 'DELETE'
+    })
+    return ok ? { success: true, data } : { success: false, status }
   } catch (err) {
     console.log(`Warning: Unable to send delete image request. API offline?`)
   }

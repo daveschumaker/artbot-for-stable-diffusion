@@ -489,6 +489,36 @@ test('requests several images as one batch and saves each image', async ({
   ).toHaveCount(5)
 })
 
+test('a single image resumes its download after reload even if Horde drops the job', async ({
+  page
+}) => {
+  const horde = createHorde()
+  await horde.install(page)
+  let downloads = 0
+  await page.route('https://r2.example.test/**', (route) => {
+    downloads++
+    return downloads === 1 ? route.abort() : route.fallback()
+  })
+  await page.setViewportSize({ width: 1400, height: 900 })
+  await requestImages(page, 'a recovered download', 1)
+  await expect.poll(() => horde.submissions.length).toBe(1)
+  horde.finishAll()
+  await expect(
+    page.getByText('Retrying download · no new request').first()
+  ).toBeVisible({ timeout: 30000 })
+
+  horde.requests.clear()
+  await page.reload()
+  await page.getByRole('button', { name: 'Filter image queue' }).waitFor()
+  await expect
+    .poll(() => completedIds(page), { timeout: 30000 })
+    .toEqual(['batch-1'])
+  expect(horde.submissions).toHaveLength(1)
+  expect(downloads).toBe(2)
+  await page.goto('/artbot/images')
+  await expect(page.locator('a[href="/artbot/image/batch-1"]')).toHaveCount(1)
+})
+
 test('a reload in the middle of a batch neither resubmits nor loses images', async ({
   page
 }) => {

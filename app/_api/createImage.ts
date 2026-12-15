@@ -3,7 +3,7 @@ import ImageParamsForApi, {
   IArtBotImageDetails
 } from 'app/_data-models/ImageParamsForApi'
 import { GenerateResponse } from '_types'
-import { clientHeader, getApiHostServer } from 'app/_utils/appUtils'
+import { generationRequest } from './generationRequest'
 import { trackEvent } from './telemetry'
 
 interface CreateImageResponse {
@@ -52,20 +52,12 @@ export const createImage = async (
 
   try {
     const imageParams = new ImageParamsForApi(imageDetails)
-    const resp = await fetch(`${getApiHostServer()}/api/v2/generate/async`, {
+    const { status: statusCode, data } = await generationRequest('async', {
       method: 'POST',
       body: JSON.stringify(imageParams),
-      headers: {
-        'Content-Type': 'application/json',
-        'Client-Agent': clientHeader(),
-        apikey: apikey
-      }
+      headers: { apikey }
     })
-
-    const statusCode = resp.status
-    const data = await resp.json()
     const { id, message = '', kudos }: GenerateResponse = data
-    isPending = false
 
     if (imageDetails.dry_run && kudos) {
       return {
@@ -198,10 +190,15 @@ export const createImage = async (
       jobId: id
     }
   } catch (caught) {
-    isPending = false
-    // fetch rejects with TypeError / DOMException, both of which carry
-    // `name` and `message`.
     const err = caught as Error
+    if (err.name === 'TimeoutError') {
+      return {
+        success: false,
+        status: 'UNKNOWN_ERROR',
+        message:
+          'AI Horde may have accepted this request before it timed out. Retrying could cost extra kudos.'
+      }
+    }
 
     // Handles weird issue where Safari encodes API key using unicode text.
     if (
@@ -238,5 +235,7 @@ export const createImage = async (
       status: 'UNKNOWN_ERROR',
       message: 'Unable to create image. Please try again soon.'
     }
+  } finally {
+    isPending = false
   }
 }

@@ -174,6 +174,42 @@ describe('image job lifecycle', () => {
 
   const allCached = () => app.cache.getAllPendingJobs() as any[]
 
+  // Ignore abort deliberately. A stuck decoder or body reader must still
+  // release the queue. Leave the IndexedDB timers alone.
+  const stallRequest = async (
+    endpoint: string,
+    phase: string,
+    run: () => Promise<unknown>
+  ) => {
+    const original = horde.fetch.getMockImplementation()!
+    let signal: AbortSignal | undefined
+    const stall = () => new Promise<never>(() => {})
+    horde.fetch.mockImplementation(async (url, options) => {
+      const res = await original(url, options)
+      if (signal || !url.includes(endpoint)) return res
+      signal = options.signal
+      return phase === 'headers'
+        ? stall()
+        : { ...res, json: stall, blob: stall }
+    })
+    const schedule = global.setTimeout
+    const timer = jest
+      .spyOn(global, 'setTimeout')
+      .mockImplementation(((callback: any, delay?: number, ...args: any[]) =>
+        schedule(
+          callback,
+          delay === 30000 ? 20 : delay,
+          ...args
+        )) as typeof setTimeout)
+    try {
+      await run()
+      expect(signal?.aborted).toBe(true)
+    } finally {
+      timer.mockRestore()
+      horde.fetch.mockImplementation(original)
+    }
+  }
+
   beforeEach(async () => {
     jest.resetModules()
     localStorage.clear()
@@ -539,6 +575,24 @@ describe('image job lifecycle', () => {
 
       expect(onlyJob().jobStatus).toBe(JobStatus.Error)
     })
+
+    it.each(['headers', 'body'])(
+      'releases a stalled POST %s without repeating it',
+      async (phase) => {
+        await stallRequest('/generate/async', phase, () => submitJob())
+        expect(onlyJob()).toMatchObject({
+          jobStatus: JobStatus.Error,
+          errorMessage: expect.stringContaining('may have accepted')
+        })
+        await app.controller.createImageJobs()
+        expect(horde.submissions).toHaveLength(1)
+        await submitJob({ prompt: 'a different image' })
+        expect(horde.submissions).toHaveLength(2)
+        expect(app.cache.getPendingJob('horde-2').jobStatus).toBe(
+          JobStatus.Queued
+        )
+      }
+    )
 
     it('can send another job after a thrown request', async () => {
       horde.submitResponses.push(new Error('network down'))
@@ -951,6 +1005,34 @@ describe('image job lifecycle', () => {
       )
     })
 
+    it.each([
+      ['/check/', 'headers'],
+      ['/check/', 'body'],
+      ['/status/', 'headers'],
+      ['/status/', 'body'],
+      ['r2.example.com', 'headers'],
+      ['r2.example.com', 'body']
+    ])(
+      'recovers a stalled single-image %s %s without resubmitting',
+      async (endpoint, phase) => {
+        await submitJob()
+        horde.finishJob()
+        await stallRequest(endpoint, phase, poll)
+        expect(await app.database.imageCount()).toBe(0)
+        const realNow = Date.now.bind(Date)
+        const later = jest
+          .spyOn(Date, 'now')
+          .mockImplementation(() => realNow() + 7000)
+        try {
+          expect(await poll()).toMatchObject({ success: true, newImage: true })
+        } finally {
+          later.mockRestore()
+        }
+        expect(horde.submissions).toHaveLength(1)
+        expect(await app.database.imageCount()).toBe(1)
+      }
+    )
+
     // A finished image that won't download is usually a network blip.
     // Failing it would make the user pay for the image again.
     it('keeps a finished job whose image fails to download, then saves it', async () => {
@@ -967,8 +1049,57 @@ describe('image job lifecycle', () => {
       )
 
       mockImages.isValid = true
-      expect(await poll()).toMatchObject({ success: true, newImage: true })
-      expect(await app.database._getImageDetails('horde-1')).toBeTruthy()
+      app.dexie.close()
+      jest.resetModules()
+      app = load()
+      stubBrowserImageHelpers()
+      await app.cache.initLoadPendingJobsFromDb()
+      const retry = app.cache.getPendingJob('horde-1').singleDownloadRetry
+      expect(retry.retryAt - retry.firstFailureAt).toBe(6500)
+      horde.fetch.mockClear()
+      horde.checkResponse = response(404)
+      horde.statusResponse = response(404)
+      expect((await poll()).status).toBe('IMAGE_DOWNLOAD_RETRY')
+      expect(horde.fetch).not.toHaveBeenCalled()
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(retry.retryAt)
+      try {
+        expect(await poll()).toMatchObject({ success: true, newImage: true })
+      } finally {
+        clock.mockRestore()
+      }
+      expect(horde.fetch.mock.calls.map(([url]) => url)).toEqual([
+        generation().img
+      ])
+      expect(horde.submissions).toHaveLength(1)
+      expect(await app.database._getImageDetails('horde-1')).not.toHaveProperty(
+        'singleDownloadRetry'
+      )
+      expect(app.cache.getPendingJob('horde-1')).not.toHaveProperty(
+        'singleDownloadRetry'
+      )
+    })
+
+    it('keeps the download URL after a late 404 from another tab', async () => {
+      const stale = await submitJob()
+      horde.finishJob()
+      const original = horde.fetch.getMockImplementation()!
+      horde.fetch.mockImplementation(async (url, options) =>
+        url === generation().img ? response(503) : original(url, options)
+      )
+      expect((await poll()).status).toBe('IMAGE_DOWNLOAD_RETRY')
+      expect(
+        require('app/_utils/helperUtils').blobToBase64
+      ).not.toHaveBeenCalled()
+
+      horde.checkResponse = response(404)
+      expect((await app.imageCache.checkCurrentJob(stale)).status).toBe(
+        'NOT_FOUND'
+      )
+      const row = await app.dexie.pending.get(stale.id)
+      expect(row.singleDownloadRetry.source.generations[0].img).toBe(
+        generation().img
+      )
+      expect(horde.submissions).toHaveLength(1)
     })
 
     it('fails a job whose image still cannot be downloaded after two minutes', async () => {
@@ -977,6 +1108,11 @@ describe('image job lifecycle', () => {
       mockImages.isValid = false
       expect((await poll()).status).toBe('IMAGE_DOWNLOAD_RETRY')
 
+      app.dexie.close()
+      jest.resetModules()
+      app = load()
+      stubBrowserImageHelpers()
+      await app.cache.initLoadPendingJobsFromDb()
       const realNow = Date.now.bind(Date)
       const later = jest
         .spyOn(Date, 'now')

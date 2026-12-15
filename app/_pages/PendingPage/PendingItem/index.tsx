@@ -10,7 +10,7 @@ import { JobStatus } from '_types'
 import { cancelPendingJob, retryBatchJob } from 'app/_utils/batchJobs'
 import {
   batchProgress,
-  batchRecoveryLabel,
+  jobRecoveryLabel,
   isBatchRequest
 } from 'app/_utils/batchRequests'
 import { savePrompt } from 'app/_utils/promptUtils'
@@ -131,7 +131,7 @@ const PendingItem = memo(
       return null
     }
 
-    const recoveryLabel = batchRecoveryLabel(jobDetails)
+    const recoveryLabel = jobRecoveryLabel(jobDetails)
     const jobDone = jobDetails.jobStatus === JobStatus.Done
     const minJobWaitTime =
       4 * jobDetails.initWaitTime < 60 ? 60 : 4 * jobDetails.initWaitTime
@@ -436,7 +436,7 @@ function arePropsEqual(oldProps: any = {}, newProps: any = {}) {
   return (
     oldJobDetails.jobId === newJobDetails.jobId &&
     oldJobDetails.jobStatus === newJobDetails.jobStatus &&
-    batchRecoveryLabel(oldJobDetails) === batchRecoveryLabel(newJobDetails) &&
+    jobRecoveryLabel(oldJobDetails) === jobRecoveryLabel(newJobDetails) &&
     batchProgress(oldJobDetails) === batchProgress(newJobDetails) &&
     oldJobDetails.errorMessage === newJobDetails.errorMessage &&
     oldJobDetails.batchSize === newJobDetails.batchSize &&

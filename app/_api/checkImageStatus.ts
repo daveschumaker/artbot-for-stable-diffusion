@@ -1,4 +1,4 @@
-import { clientHeader, getApiHostServer } from 'app/_utils/appUtils'
+import { generationRequest } from './generationRequest'
 
 interface CheckResponse {
   success: boolean
@@ -28,10 +28,7 @@ const hacky404JobCheck: HackyJobCheck = {}
 // e.g., queuing up 1,000 image requests at once. FUN!
 export const checkImageStatus = async (
   jobId: string,
-  {
-    cacheNotFound = true,
-    signal
-  }: { cacheNotFound?: boolean; signal?: AbortSignal } = {}
+  { cacheNotFound = true }: { cacheNotFound?: boolean } = {}
 ): Promise<CheckResponse> => {
   try {
     if (cacheNotFound && hacky404JobCheck[jobId]) {
@@ -44,18 +41,11 @@ export const checkImageStatus = async (
       }
     }
 
-    const res = await fetch(
-      `${getApiHostServer()}/api/v2/generate/check/${jobId}`,
-      {
-        signal,
-        headers: {
-          'Content-Type': 'application/json',
-          'Client-Agent': clientHeader()
-        }
-      }
-    )
-
-    const statusCode = res.status
+    const {
+      status: statusCode,
+      data,
+      ok
+    } = await generationRequest(`check/${jobId}`)
     if (statusCode === 404) {
       if (cacheNotFound) hacky404JobCheck[jobId] = true
 
@@ -76,7 +66,7 @@ export const checkImageStatus = async (
       }
     }
 
-    const data = await res.json()
+    if (!ok) return { success: false, status: 'UNKNOWN_ERROR', jobId }
 
     return {
       success: true,

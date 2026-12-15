@@ -21,9 +21,8 @@ import { userInfoStore } from 'app/_store/userStore'
 import { logError, uuidv4 } from './appUtils'
 import { promptMetadataText, withPromptMetadata } from './promptMetadata'
 import { recordProgress } from './singleImageStatus'
+import { canRetryDownload, DOWNLOAD_RETRY_INTERVAL_MS } from './downloadRetry'
 
-const firstDownloadFailures = new Map<string, number>()
-const DOWNLOAD_RETRY_MS = 2 * 60 * 1000
 const WORKER_GRACE_MS = 60000
 
 async function handleFailure(
@@ -33,13 +32,20 @@ async function handleFailure(
   const { status, message } = error
   if (status === 'INVALID_IMAGE_FROM_API') {
     // A new submission would charge for the image again. Retry the download.
-    const first = firstDownloadFailures.get(job.jobId) ?? Date.now()
-    if (Date.now() - first < DOWNLOAD_RETRY_MS) {
-      firstDownloadFailures.set(job.jobId, first)
+    const now = Date.now()
+    const firstFailureAt = job.singleDownloadRetry?.firstFailureAt ?? now
+    if (canRetryDownload(firstFailureAt, now)) {
+      await recordProgress(job, {
+        singleDownloadRetry: {
+          firstFailureAt,
+          retryAt: now + DOWNLOAD_RETRY_INTERVAL_MS,
+          source: error.retrySource
+        }
+      })
       return { success: false, status: 'IMAGE_DOWNLOAD_RETRY' }
     }
-    firstDownloadFailures.delete(job.jobId)
     await recordProgress(job, {
+      singleDownloadRetry: undefined,
       jobStatus: JobStatus.Error,
       errorMessage: message
     })
@@ -50,8 +56,8 @@ async function handleFailure(
   if (!censored && status !== 'WORKER_GENERATION_ERROR')
     return { newImage: false }
   if (Date.now() - (job.timestamp ?? 0) > WORKER_GRACE_MS) {
-    firstDownloadFailures.delete(job.jobId)
     await recordProgress(job, {
+      singleDownloadRetry: undefined,
       jobStatus: JobStatus.Error,
       errorStatus: censored ? status : undefined,
       errorMessage: censored
@@ -85,10 +91,12 @@ function notifyReady(job: CreateImageJob) {
 
 export async function completeSingleImage(job: CreateImageJob) {
   const library = db
-  const result = await getFinishedImage(job.jobId)
+  const result = await getFinishedImage(
+    job.jobId,
+    job.singleDownloadRetry?.source
+  )
   if (library !== db) return { newImage: false }
   if ('status' in result) return handleFailure(job, result)
-  firstDownloadFailures.delete(job.jobId)
 
   // Legacy SDXL comparisons can include a companion. A failed download
   // must not displace a usable image from the primary gallery entry.
