@@ -1,21 +1,18 @@
-import { restoredJobsPaused } from 'app/_backup/platform'
-import { db } from 'app/_db/dexie'
-import { recoverBatchSubmissions } from 'app/_db/batchTransactions'
 import Dexie from 'dexie'
-/**
- * pendingJobsCache
- *
- * Keep active requests available to the scheduler. Large histories start as
- * primary keys only. The two virtual lists request cards as they enter view.
- */
-
 import { JobStatus } from '_types'
+import { restoredJobsPaused } from 'app/_backup/platform'
+import { readPendingQueue } from 'app/_db/pendingQueueIndex'
+import { recoverBatchSubmissions } from 'app/_db/batchTransactions'
 import {
   allPendingJobs,
   deletePendingJobFromDb,
   getPendingJobById,
-  updatePendingJobInDexie
+  updatePendingJobInDexie,
+  type PendingJob
 } from 'app/_db/pendingJobs'
+import { createDeferredCards } from './deferredCards'
+
+export { INITIAL_SIDEBAR_CARDS } from './deferredCards'
 
 declare global {
   interface Window {
@@ -24,23 +21,7 @@ declare global {
   }
 }
 
-interface IPendingJob {
-  batchCancelStatus?: import('app/_utils/batchState').HordeStatus
-  parentJobId?: string
-  id: number
-  timestamp?: number
-  deferred?: true
-  jobId?: string | undefined
-  errorMessage?: string
-  jobStatus: JobStatus
-  favorited?: boolean
-}
-
-interface IPendingJobs {
-  [key: string]: IPendingJob
-}
-
-let pendingJobs: IPendingJobs = {}
+let pendingJobs: Record<string, PendingJob> = {}
 let revision = 0
 export const pendingJobsRevision = () => revision
 
@@ -69,153 +50,71 @@ function markChanged() {
   })
 }
 
-const EAGER_DONE_LIMIT = 24
-export const INITIAL_SIDEBAR_CARDS = 4
-let visibleSidebars = 0
-const deferred = new Map<number, IPendingJob>()
-let timestampOrder = new Map<number, number>()
+const deferred = new Map<number, PendingJob>()
+const cards = createDeferredCards(deferred, (id, row) => {
+  if (row?.jobId) setPendingJob(row)
+  else forgetDeferredCard(id)
+})
+export const { loadDoneCard, registerQueueSidebar, compareDoneCards } = cards
 
-// Both indexes can return just the numeric primary keys without decoding
-// thumbnails, source images, or masks. Small queues fit in one screenful.
-async function readQueueIndex(library: typeof db) {
-  const table = library.pending
-  const [keys, done]: [number[], number[]] = await Promise.all([
-    table.toCollection().primaryKeys(),
-    table.where('jobStatus').equals(JobStatus.Done).primaryKeys()
-  ])
-  const sparse = done.length > EAGER_DONE_LIMIT
-  const byTime: number[] = sparse
-    ? await table.orderBy('timestamp').primaryKeys()
-    : []
-  return { keys, done: new Set(done), sparse, byTime }
+function loadedRows() {
+  return new Map(Object.values(pendingJobs).map((row) => [row.id, row]))
 }
 
-export function compareDoneCards(a: IPendingJob, b: IPendingJob) {
-  // Later completions follow historical cards. Keep the original index
-  // position as each placeholder is replaced by its full row.
-  const left = timestampOrder.get(a.id)
-  const right = timestampOrder.get(b.id)
-  if (left !== undefined || right !== undefined)
-    return (left ?? Infinity) - (right ?? Infinity)
-  return (a.timestamp ?? 0) - (b.timestamp ?? 0)
-}
-
-// A suspended tab can miss notifications. Takeover and startup use the same
-// key scan so neither path accidentally fetches every historical image.
-export async function reconcilePendingJobs(changed?: number[]) {
-  const library = db
-  const before = new Map(Object.values(pendingJobs).map((row) => [row.id, row]))
-  const slots = changed
-    ? new Map(changed.map((id) => [id, deferred.get(id)]))
-    : new Map(deferred)
-  const snapshot = await library.transaction('r', library.pending, async () => {
-    const index = changed ? null : await readQueueIndex(library)
-    const ids = index
-      ? index.keys.filter(
-          (id) =>
-            !index.done.has(id) ||
-            (!index.sparse && before.get(id)?.jobStatus !== JobStatus.Done)
-        )
-      : changed ?? []
-    // On cold desktop visits the sidebar can mount before the index exists.
-    // Include its leading cards in the active-job read, in display order.
-    if (index?.sparse && visibleSidebars) {
-      let count = 0
-      for (const id of index.byTime) {
-        if (!index.done.has(id)) continue
-        if (!before.has(id) && !slots.has(id)) ids.push(id)
-        if (++count === INITIAL_SIDEBAR_CARDS) break
-      }
+// A targeted update needn't copy the full history of deferred cards.
+function cachedRows(changed?: number[]) {
+  const rows = loadedRows()
+  if (changed) {
+    for (const id of changed) {
+      const slot = deferred.get(id)
+      if (slot) rows.set(id, slot)
     }
-    const rows: (IPendingJob | undefined)[] = await library.pending.bulkGet(ids)
-    return { index, ids, rows }
-  })
-  if (db !== library) return
+  } else {
+    for (const [id, slot] of deferred) rows.set(id, slot)
+  }
+  return rows
+}
+
+export async function reconcilePendingJobs(changed?: number[]) {
+  const cache = pendingJobs
+  const before = cachedRows(changed)
+  const snapshot = await readPendingQueue(before, cards.sidebarCount, changed)
+  if (!snapshot || cache !== pendingJobs) return
+
+  // Keep any newer edit, deletion or card load that landed during the read.
   const { index, ids, rows } = snapshot
-  const now = new Map(Object.values(pendingJobs).map((row) => [row.id, row]))
-  const unchanged = (id: number) =>
-    before.get(id) === now.get(id) && slots.get(id) === deferred.get(id)
-  const apply = (id: number, row?: IPendingJob) => {
-    if (!unchanged(id)) return
+  const now = loadedRows()
+  function apply(id: number, row?: PendingJob) {
     const old = before.get(id)
-    if (deferred.delete(id)) markChanged()
+    if (old !== (now.get(id) ?? deferred.get(id))) return
     if (old?.jobId && old.jobId !== row?.jobId) {
       delete pendingJobs[old.jobId]
       markChanged()
     }
-    if (row?.jobId) refreshPolledBatch(row)
+    if (row?.deferred) {
+      deferred.set(id, row)
+      markChanged()
+    } else if (row?.jobId) {
+      refreshPolledBatch(row)
+    } else {
+      forgetDeferredCard(id)
+    }
   }
 
   if (index) {
-    const current = new Set(index.keys)
-    for (const id of before.keys()) if (!current.has(id)) apply(id)
-    for (const id of slots.keys()) if (!current.has(id)) apply(id)
-    timestampOrder = new Map(
-      index.byTime
-        .filter((id) => index.done.has(id))
-        .map((id, rank) => [id, rank])
-    )
-    if (index.sparse) {
-      const fetched = new Set(ids)
-      for (const id of index.done) {
-        if (fetched.has(id) || !unchanged(id) || deferred.has(id)) continue
-        const old = before.get(id)
-        if (old?.jobStatus === JobStatus.Done) continue
-        if (old?.jobId) delete pendingJobs[old.jobId]
-        deferred.set(id, { id, jobStatus: JobStatus.Done, deferred: true })
-        markChanged()
-      }
+    for (const id of before.keys()) if (!index.keys.has(id)) apply(id)
+    for (const id of index.deferred) {
+      if (before.get(id)?.jobStatus !== JobStatus.Done)
+        apply(id, { id, jobStatus: JobStatus.Done, deferred: true })
     }
   }
   ids.forEach((id, i) => apply(id, rows[i]))
+  if (index) cards.setOrder(index.order)
 }
 
-// If the sidebar mounts after the scan, warm the same cards while the list
-// mounts. Visible rows share these reads and can retry failed requests.
-export function registerQueueSidebar() {
-  visibleSidebars++
-  primeDoneCards()
-  return () => {
-    visibleSidebars--
-  }
-}
-
-function primeDoneCards() {
-  if (!deferred.size) return
-  let count = 0
-  for (const id of timestampOrder.keys()) {
-    void loadDoneCard(id).catch(() => {})
-    if (++count === INITIAL_SIDEBAR_CARDS) break
-  }
-}
-
-// The list can reach a card while its initial read is still pending.
-const cardReads = new WeakMap<IPendingJob, Promise<void>>()
-
-export function loadDoneCard(id: number): Promise<void> {
-  const slot = deferred.get(id)
-  if (!slot) return Promise.resolve()
-  const reading = cardReads.get(slot)
-  if (reading) return reading
-  const task = readDoneCard(id, slot).finally(() => cardReads.delete(slot))
-  cardReads.set(slot, task)
-  return task
-}
-
-// A late read must never resurrect a cleared card or overwrite a newer commit.
-async function readDoneCard(id: number, slot: IPendingJob) {
-  const library = db
-  const row = await library.pending.get(id)
-  if (library !== db || deferred.get(id) !== slot) return
-  deferred.delete(id)
-  if (row?.jobId) setPendingJob(row)
-  else markChanged()
-}
-
-// Gallery deletions can target a card whose jobId has never been loaded.
 export function forgetDeferredCard(id: number) {
   if (!deferred.delete(id)) return
-  timestampOrder.delete(id)
+  cards.forget(id)
   markChanged()
 }
 
@@ -276,7 +175,7 @@ export const refreshPendingJobFromDb = async (
   id: number,
   cachedJobId: string
 ) => {
-  let row: IPendingJob | undefined
+  let row: PendingJob | undefined
   try {
     row = await getPendingJobById(id)
   } catch (err) {
@@ -301,7 +200,7 @@ export function evictPendingRows(ids: number[]) {
   const removed = new Set(ids)
   for (const id of removed) {
     deferred.delete(id)
-    timestampOrder.delete(id)
+    cards.forget(id)
   }
   for (const [key, job] of Object.entries(pendingJobs)) {
     if (removed.has(job.id)) delete pendingJobs[key]
@@ -311,7 +210,7 @@ export function evictPendingRows(ids: number[]) {
 
 export function resetPendingCache() {
   deferred.clear()
-  timestampOrder.clear()
+  cards.setOrder(new Map())
   pendingJobs = {}
   markChanged()
 }
@@ -334,11 +233,11 @@ export const getAllPendingJobs = (status?: JobStatus): Array<any> => {
 }
 
 export const createPanelSnapshotReader = () => {
-  const copies = new WeakMap<IPendingJob, IPendingJob>()
-  let previousDone: IPendingJob[] = []
+  const copies = new WeakMap<PendingJob, PendingJob>()
+  let previousDone: PendingJob[] = []
   return () => {
-    const done: IPendingJob[] = Array.from(deferred.values())
-    const other: IPendingJob[] = []
+    const done: PendingJob[] = Array.from(deferred.values())
+    const other: PendingJob[] = []
     for (const job of Object.values(pendingJobs)) {
       if (job.jobStatus !== JobStatus.Done) {
         other.push(Dexie.deepClone(job))
@@ -351,7 +250,7 @@ export const createPanelSnapshotReader = () => {
       }
       done.push(copy)
     }
-    if (deferred.size || timestampOrder.size) done.sort((a, b) => a.id - b.id)
+    if (deferred.size || cards.hasOrder) done.sort((a, b) => a.id - b.id)
     if (
       done.length !== previousDone.length ||
       done.some((job, index) => job !== previousDone[index])
@@ -371,7 +270,7 @@ export const getActivePendingJobs = () =>
     )
     .map((job) => Dexie.deepClone(job))
 
-export const setPendingJob = (pendingJob: IPendingJob) => {
+export const setPendingJob = (pendingJob: PendingJob) => {
   if (!pendingJob || !pendingJob.jobId) {
     return
   }
@@ -408,13 +307,13 @@ function sameRequestData(a: any, b: any): boolean {
   )
 }
 
-export const refreshPolledBatch = (row: IPendingJob) => {
+export const refreshPolledBatch = (row: PendingJob) => {
   if (row.jobId && !sameRequestData(pendingJobs[row.jobId], row))
     setPendingJob(row)
 }
 
 // Handles updating jobId in both database and in-memory cache.
-export const updatePendingJobV2 = (pendingJob: IPendingJob) => {
+export const updatePendingJobV2 = (pendingJob: PendingJob) => {
   if (!pendingJob || !pendingJob.jobId) {
     return
   }
