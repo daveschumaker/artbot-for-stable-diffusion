@@ -64,7 +64,8 @@ It checks:
   original errors remain. Heartbeats and tab-election values may change.
 - A real UI request for ten images survives navigation, reload, interrupted
   polling, browser restart, a second tab and closing the primary tab.
-- Exactly ten acknowledged Horde submissions, ten unique saved jobs and a shared
+- The legacy comparison explicitly disables batching on the candidate. It checks
+  for ten acknowledged Horde submissions, ten unique saved jobs and a shared
   batch parent, with original records preserved. The first five fixture jobs are
   released to allow the app's concurrency limit to admit the remainder.
 - Every scenario leaves the sealed baseline's profile-tree hash unchanged.
@@ -82,7 +83,7 @@ node scripts/upgrade-comparison/rollback.mjs /absolute/path/to/comparison/report
 # Expanded production-generated corpus, including favorites and partial pages:
 node scripts/upgrade-comparison/gallery.mjs --candidate http://127.0.0.1:3298
 node scripts/upgrade-comparison/compare.mjs --baseline production-pagination-favorites --expected-images 245 --lane candidate
-# Batched requests: turns on the setting, then expects one params.n = 10
+# --batching explicitly selects the new default and expects one params.n = 10
 # request and ten images saved under their own ids. Candidate only; the
 # deployed build has no such setting. Rollback then opens one of them.
 node scripts/upgrade-comparison/compare.mjs --batching --batch-only --lane candidate
@@ -93,7 +94,7 @@ outage, browser restart, primary tab closed) rather than half-released. See
 [batched image requests](batching.md).
 
 If the baseline pins an older installed Chromium, set `ARTBOT_PROFILE_CHROMIUM`
-to that executable for compare, gallery, rollback, profile:inspect and profile:run.
+to that executable for compare, workflows, gallery, rollback, profile:inspect and profile:run.
 These runners verify its hash and version against the manifest before opening
 the disposable profile.
 

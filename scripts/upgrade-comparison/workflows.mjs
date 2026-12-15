@@ -58,7 +58,8 @@ for (const name of ['control', 'candidate'].filter(
   (name) => values.lane === 'all' || values.lane === name
 )) {
   const basePath = name === 'control' ? '/artbot' : values['candidate-path']
-  const clone = await cloneBaseline(root, values.baseline)
+  const executablePath = process.env.ARTBOT_PROFILE_CHROMIUM
+  const clone = await cloneBaseline(root, values.baseline, executablePath)
   const network = await startReplayNetwork({
     certDir: path.join(root, 'tls'),
     target: values[name]
@@ -80,6 +81,7 @@ for (const name of ['control', 'candidate'].filter(
       await fetch(`${values[name]}${basePath}/api/server-info`)
     ).json()
     context = await chromium.launchPersistentContext(clone.profile, {
+      executablePath,
       channel: 'chromium',
       headless: true,
       viewport: { width: 1440, height: 1000 },
@@ -130,6 +132,17 @@ for (const name of ['control', 'candidate'].filter(
     await page.goto(`${ORIGIN}${basePath}/images`)
     await page.waitForFunction(() => !!window._artbotDb?.completed)
     await page.waitForLoadState('networkidle')
+    // This comparison uses legacy request IDs and one POST per image.
+    // The next navigation loads the saved opt-out before creating any jobs.
+    if (name === 'candidate') {
+      await page.evaluate(() => {
+        const config = JSON.parse(localStorage.getItem('appConfig') || '{}')
+        localStorage.setItem(
+          'appConfig',
+          JSON.stringify({ ...config, batchImageRequests: false })
+        )
+      })
+    }
     const original = await page.evaluate(async () => {
       const db = window._artbotDb
       // Read one existing record at a time, including historical model fields.
@@ -173,12 +186,18 @@ for (const name of ['control', 'candidate'].filter(
       return { jobId: row.jobId, sourceSha256: sha }
     })
     const chooseModel = async (model = 'Deliberate') => {
-      await page
-        .getByText('Image Model', { exact: true })
-        .first()
-        .locator('xpath=ancestor::div[.//*[@role="combobox"]][1]')
-        .getByRole('combobox')
-        .click()
+      if (name === 'candidate') {
+        await page
+          .getByRole('button', { name: 'Image model', exact: true })
+          .click()
+      } else {
+        await page
+          .getByText('Image Model', { exact: true })
+          .first()
+          .locator('xpath=ancestor::div[.//*[@role="combobox"]][1]')
+          .getByRole('combobox')
+          .click()
+      }
       await page
         .locator('div[class*="-option"]')
         .filter({
@@ -189,7 +208,7 @@ for (const name of ['control', 'candidate'].filter(
         .first()
         .click()
     }
-    const reset = async () => {
+    const reset = async (model) => {
       await page.goto(`${ORIGIN}${basePath}/create`)
       await page.waitForLoadState('networkidle')
       await expect(
@@ -205,7 +224,7 @@ for (const name of ['control', 'candidate'].filter(
         .click()
       await expect(page.getByPlaceholder('Describe your image')).toHaveValue('')
       await page.waitForLoadState('networkidle')
-      await chooseModel()
+      await chooseModel(model)
       await page.locator('input[max="200"]:not([type="range"])').fill('1')
       await page.waitForTimeout(500)
     }
@@ -242,6 +261,12 @@ for (const name of ['control', 'candidate'].filter(
             .click()
           await label.waitFor({ state: 'visible' })
         })
+      if (name === 'candidate') {
+        await page
+          .getByLabel('ControlNet type', { exact: true })
+          .selectOption(control)
+        return
+      }
       await label.locator('..').locator('div[class*="-control"]').click()
       await page.getByRole('option', { name: control, exact: true }).click()
     }
@@ -335,8 +360,13 @@ for (const name of ['control', 'candidate'].filter(
         const row = page
           .getByText('Tiling', { exact: true })
           .locator('xpath=ancestor::div[.//input[@type="checkbox"]][1]')
-        if (!(await row.locator('input').isChecked()))
+        if (name === 'candidate') {
+          await page
+            .getByRole('checkbox', { name: 'Tiling', exact: true })
+            .check()
+        } else if (!(await row.locator('input').isChecked())) {
           await row.locator('label').click()
+        }
         await submit('tiling')
       },
       (request) => {
@@ -347,8 +377,7 @@ for (const name of ['control', 'candidate'].filter(
     await run(
       'sdxl-three-image-batch',
       async () => {
-        await reset()
-        await chooseModel('AlbedoBase XL (SDXL)')
+        await reset('AlbedoBase XL (SDXL)')
         await page.locator('input[max="200"]:not([type="range"])').fill('3')
         await submit('sdxl batch')
       },
