@@ -55,7 +55,7 @@ const acknowledgedRow = (row: PendingBatch, jobId: string) => ({
 // Called inside a pending-table write transaction. Never replace a newer claim.
 // An accepted request whose claim was removed or superseded gets its own row:
 // cancel that request and collect its already-finished images via normal polling.
-const attachAcceptedBatch = async (claim: BatchClaim, jobId: string) => {
+const attachAcceptedRequest = async (claim: BatchClaim, jobId: string) => {
   const existing = await db.pending.where('jobId').equals(jobId).first()
   if (existing) return existing
   const row = await db.pending.get(claim.id)
@@ -70,6 +70,8 @@ const attachAcceptedBatch = async (claim: BatchClaim, jobId: string) => {
     ...claim,
     jobId,
     timestamp: Date.now(),
+    // Detached single-image requests also need durable cancellation.
+    batchSize: claim.batchSize ?? 1,
     batchCancelRequested: true,
     jobStatus: JobStatus.Queued
   }
@@ -79,7 +81,7 @@ const attachAcceptedBatch = async (claim: BatchClaim, jobId: string) => {
   return { ...detached, id }
 }
 
-export const acknowledgeBatch = async (
+export const acknowledgeSubmission = async (
   library: string,
   claim: BatchClaim,
   jobId: string
@@ -87,7 +89,7 @@ export const acknowledgeBatch = async (
   const key = rememberAcknowledgement(library, claim, jobId)
   if (library !== db.name) return
   const row = await db.transaction('rw', db.pending, () =>
-    attachAcceptedBatch(claim, jobId)
+    attachAcceptedRequest(claim, jobId)
   )
   forgetAcknowledgement(key)
   return row
@@ -98,7 +100,7 @@ export const acknowledgeBatch = async (
 const STALE_CLAIM_MS = 2 * 60 * 1000
 
 /**
- * Recover accepted batches before expiring abandoned submission claims.
+ * Recover accepted requests before expiring abandoned submission claims.
  * Only a claim with no known Horde ID can be offered for manual retry.
  */
 export const recoverBatchSubmissions = async (
@@ -109,7 +111,7 @@ export const recoverBatchSubmissions = async (
   const committed: { key: string; row: PendingBatch }[] = []
   const expired = await db.transaction('rw', db.pending, async () => {
     for (const { key, claim, hordeId } of batchAcknowledgements(db.name)) {
-      const row = await attachAcceptedBatch(claim, hordeId)
+      const row = await attachAcceptedRequest(claim, hordeId)
       committed.push({ key, row })
     }
     const claims = await db.pending
@@ -139,7 +141,7 @@ export const recoverBatchSubmissions = async (
 }
 
 /** Only the submitting claim may reject itself or its waiting siblings. */
-export const rejectBatchSubmission = async (
+export const rejectPendingSubmission = async (
   library: string,
   claim: BatchClaim,
   failure?: { message: string; failSiblings: boolean }
@@ -153,7 +155,7 @@ export const rejectBatchSubmission = async (
       row.jobStatus !== JobStatus.Requested
     )
       return []
-    const affected = [{ id: row.id, jobId: row.jobId }]
+    const affected = [claim.id]
     if (row.batchCancelRequested) await db.pending.delete(row.id)
     else if (!failure)
       await db.pending.update(row.id, { jobStatus: JobStatus.Waiting })
@@ -172,11 +174,10 @@ export const rejectBatchSubmission = async (
         .modify(
           (job: {
             id: number
-            jobId: string
             jobStatus: JobStatus
             errorMessage?: string
           }) => {
-            affected.push({ id: job.id, jobId: job.jobId })
+            affected.push(job.id)
             job.jobStatus = JobStatus.Error
             job.errorMessage = failure.message
           }

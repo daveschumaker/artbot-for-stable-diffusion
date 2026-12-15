@@ -1,5 +1,3 @@
-import { createImage } from 'app/_api/createImage'
-import { trackEvent } from 'app/_api/telemetry'
 import { showErrorToast } from './notificationUtils'
 import { SourceProcessing } from './promptUtils'
 import { getBase64, inferMimeTypeFromBase64 } from './imageData'
@@ -8,10 +6,8 @@ import AppSettings from 'app/_data-models/AppSettings'
 import { isiOS, isSafariBrowser, downloadBlob } from './appUtils'
 import { iterateCompletedJobs } from './db'
 import ImageParamsForApi, {
-  IApiParams,
-  IArtBotImageDetails
+  IApiParams
 } from 'app/_data-models/ImageParamsForApi'
-import { CreateImageJob } from '_types'
 
 export const getImageDimensions = (name: string = '', base64String: string) => {
   let fullString = base64String
@@ -44,126 +40,6 @@ export const getImageDimensions = (name: string = '', base64String: string) => {
     // Set the source of the image to the base64 string
     image.src = fullString
   })
-}
-
-export const createNewImage = async (imageParams: CreateImageJob) => {
-  const clonedParams = Object.assign({}, imageParams)
-  /**
-   * Max prompt length for hlky is roughly 75 tokens.
-   * According to: https://beta.openai.com/tokenizer
-   * "One token is generally 4 chars of text". I believe
-   * Stable Horde silently trims lengthy prompts. I do it
-   * here, too, just so someone can't send Shakespeare
-   * novels inside a payload.
-   */
-  // clonedParams.prompt = imageParams.prompt.trim()
-  // if (clonedParams?.prompt?.length > 1024) {
-  //   console.log(
-  //     `Warning: prompt length of ${clonedParams.prompt.length} is greater than 1024 chars. Prompt will be shortned.`
-  //   )
-  //   clonedParams.prompt = clonedParams.prompt.substring(0, 1024)
-  // }
-
-  if (
-    isNaN(clonedParams.steps) ||
-    clonedParams.steps > 500 ||
-    clonedParams.steps < 1
-  ) {
-    clonedParams.steps = 20
-  }
-
-  if (
-    isNaN(clonedParams.cfg_scale) ||
-    clonedParams.cfg_scale > 32 ||
-    clonedParams.cfg_scale < 1
-  ) {
-    clonedParams.cfg_scale = 32.0
-  }
-
-  try {
-    // CreateImageJob.numImages is optional, IArtBotImageDetails.numImages is
-    // required but never read by createImage.
-    const data = await createImage(clonedParams as IArtBotImageDetails)
-    const { jobId, success, message, status } = data
-
-    if (success && jobId) {
-      return {
-        success: true,
-        jobId
-      }
-    } else if (!success && status !== 'WAITING_FOR_PENDING_JOB') {
-      if (clonedParams.source_image) {
-        clonedParams.has_source_image = true
-      }
-
-      if (clonedParams.source_mask) {
-        clonedParams.has_source_mask = true
-      }
-
-      if (clonedParams.source_image) {
-        clonedParams.source_image = '[ true ]'
-      }
-
-      if (clonedParams.source_mask) {
-        clonedParams.source_mask = '[ true ]'
-      }
-
-      if (clonedParams.maskData) {
-        clonedParams.maskData = '[ true ]'
-      }
-
-      if (clonedParams.canvasData) {
-        clonedParams.canvasData = '[ true ]'
-      }
-
-      if (clonedParams.canvasStore) {
-        delete clonedParams.canvasStore
-      }
-
-      trackEvent({
-        event: 'ERROR',
-        action: 'UNABLE_TO_CREATE_IMAGE',
-        context: 'imageUtils',
-        data: {
-          imageParams: clonedParams,
-          status,
-          message
-        }
-      })
-      return {
-        success: false,
-        message,
-        status
-      }
-    }
-  } catch (err: any) {
-    if (clonedParams.source_image) {
-      clonedParams.has_source_image = true
-    }
-
-    if (clonedParams.source_mask) {
-      clonedParams.has_source_mask = true
-    }
-
-    delete clonedParams.base64String
-    delete clonedParams.source_image
-    delete clonedParams.source_mask
-    delete clonedParams.canvasStore
-
-    trackEvent({
-      event: 'ERROR',
-      action: 'UNABLE_TO_CREATE_IMAGE',
-      context: 'imageUtils',
-      data: {
-        imageParams: clonedParams,
-        errorMessage: err.message
-      }
-    })
-    return {
-      success: false,
-      message: 'Unable to create image.'
-    }
-  }
 }
 
 // Resolves to null if the data can't be read as an image.

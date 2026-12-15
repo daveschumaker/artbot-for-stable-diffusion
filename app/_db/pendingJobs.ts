@@ -1,4 +1,4 @@
-import { JobStatus } from '_types'
+import { type CreateImageJob, JobStatus } from '_types'
 import type CreateImageRequest from 'app/_data-models/CreateImageRequest'
 import { setUnsupportedBrowser } from 'app/_store/appStore'
 import { isBatchRequest } from 'app/_utils/batchRequests'
@@ -59,15 +59,26 @@ export function updatePendingJobInDexie(id: number, changes: object) {
   return db.pending.update(id, changes)
 }
 
-export async function updateAllPendingJobs(
-  parentJobId: string,
-  fields: object
+// A poll or another tab may have advanced the job during its first check.
+export function recordInitialQueuePosition(
+  id: number,
+  jobId: string,
+  wait: number,
+  position?: number
 ) {
-  await db.pending
-    .where('jobStatus')
-    .equals(JobStatus.Waiting)
-    .filter((job: CreateImageRequest) => job.parentJobId === parentJobId)
-    .modify(fields)
+  return db.pending
+    .where(':id')
+    .equals(id)
+    .filter(
+      (row: PendingJob) =>
+        row.jobId === jobId && row.jobStatus === JobStatus.Queued
+    )
+    .modify((row: CreateImageJob) => {
+      row.initWaitTime = Math.max(row.initWaitTime ?? 0, wait)
+      row.timestamp = Date.now()
+      row.wait_time = wait
+      row.queue_position = position
+    })
 }
 
 export const deletePendingJobFromDb = async (jobId: string) => {

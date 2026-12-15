@@ -377,6 +377,39 @@ describe('image job lifecycle', () => {
       expect(await app.pending.pendingCount()).toBe(1)
     })
 
+    it('does not let the initial position check overwrite a newer queue row', async () => {
+      await queueJobs()
+      const [{ id }] = allCached()
+      let finish!: (result: unknown) => void
+      horde.checkResponse = new Promise((resolve) => {
+        finish = resolve
+      })
+      const sending = app.controller.createImageJobs()
+      try {
+        await waitFor(() =>
+          expect(
+            horde.fetch.mock.calls.some(([url]) => url.includes('/check/'))
+          ).toBe(true)
+        )
+        await app.dexie.pending.update(id, {
+          jobId: 'replacement',
+          jobStatus: JobStatus.Processing
+        })
+      } finally {
+        finish(response(200, { queue_position: 9, wait_time: 50 }))
+        await sending
+      }
+      expect(await app.dexie.pending.get(id)).toMatchObject({
+        jobId: 'replacement',
+        jobStatus: JobStatus.Processing
+      })
+      expect(app.cache.getPendingJob('horde-1')).toBeUndefined()
+      expect(app.cache.getPendingJob('replacement')).toEqual(
+        await app.dexie.pending.get(id)
+      )
+      expect(horde.submissions).toHaveLength(1)
+    })
+
     it('sends at most two jobs per pass', async () => {
       await queueJobs({ numImages: 3 })
 
@@ -447,6 +480,40 @@ describe('image job lifecycle', () => {
       await submitJob()
 
       expect(onlyJob().jobStatus).toBe(JobStatus.Waiting)
+    })
+
+    it('fails only waiting siblings in storage and the queue after a rejection', async () => {
+      await queueJobs({ numImages: 3, parentJobId: 'group' })
+      const [first, sibling, queued] = allCached()
+      await app.cache.updatePendingJobV2({
+        ...queued,
+        jobStatus: JobStatus.Queued
+      })
+      await queueJobs({ parentJobId: 'other' })
+      const unrelated = allCached().find((row) => row.parentJobId === 'other')
+      horde.submitResponses.push(response(403, { message: 'forbidden' }))
+      await app.imageCache.sendJobToApi(first)
+
+      for (const job of [first, sibling]) {
+        const failure = {
+          jobStatus: JobStatus.Error,
+          errorMessage: 'forbidden'
+        }
+        expect(app.cache.getPendingJob(job.jobId)).toMatchObject(failure)
+        expect(await app.dexie.pending.get(job.id)).toMatchObject(failure)
+      }
+      for (const job of [queued, unrelated]) {
+        expect(app.cache.getPendingJob(job.jobId)).toEqual(
+          await app.dexie.pending.get(job.id)
+        )
+      }
+      expect(app.cache.getPendingJob(queued.jobId).jobStatus).toBe(
+        JobStatus.Queued
+      )
+      expect(app.cache.getPendingJob(unrelated.jobId).jobStatus).toBe(
+        JobStatus.Waiting
+      )
+      expect(horde.submissions).toHaveLength(1)
     })
 
     it.each([

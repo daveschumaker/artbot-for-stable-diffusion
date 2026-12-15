@@ -365,22 +365,6 @@ export const updatePendingJobId = (oldId: string = '', newId: string) => {
   }
 }
 
-export const failWaitingSiblingsInCache = (
-  parentJobId: string,
-  errorMessage: string
-) => {
-  for (const job of Object.values(pendingJobs)) {
-    if (
-      job.parentJobId === parentJobId &&
-      job.jobStatus === JobStatus.Waiting
-    ) {
-      markChanged()
-      job.jobStatus = JobStatus.Error
-      job.errorMessage = errorMessage
-    }
-  }
-}
-
 const initWindow = () => {
   if (typeof window !== 'undefined') {
     if (!window._artbot) window._artbot = {}
