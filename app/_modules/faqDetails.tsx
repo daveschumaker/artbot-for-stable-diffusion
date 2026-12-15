@@ -11,9 +11,9 @@ const showToast = () => {
 
 const MonoFont = ({ children }: { children: React.ReactNode }) => {
   return (
-    <div className="mt-2 font-mono py-[4px] px-[4px] bg-[#878787] text-sm">
+    <code className="block mt-2 font-mono py-[4px] px-[4px] bg-[#878787] text-sm">
       {children}
-    </div>
+    </code>
   )
 }
 
