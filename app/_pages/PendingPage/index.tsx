@@ -4,17 +4,13 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 
 import { useEffectOnce } from 'app/_hooks/useEffectOnce'
 import AppSettings from 'app/_data-models/AppSettings'
-import { JobStatus } from '_types'
-import { deleteDoneFromPending } from 'app/_utils/db'
+import { clearPendingJobs } from 'app/_controllers/clearPendingJobs'
 import { db } from 'app/_db/dexie'
 
 import Linker from 'app/_components/Linker'
 import PageTitle from 'app/_components/PageTitle'
 import styles from './pendingPage.module.css'
-import {
-  deletePendingJob,
-  deletePendingJobs
-} from 'app/_controllers/pendingJobsCache'
+import { deletePendingJob } from 'app/_controllers/pendingJobsCache'
 import FlexRow from 'app/_components/FlexRow'
 import { IconFilter, IconInfoTriangle, IconSettings } from '@tabler/icons-react'
 import { Button } from 'app/_components/Button'
@@ -51,8 +47,9 @@ const PendingPage = () => {
   useEffectOnce(() => {
     return () => {
       if (AppSettings.get('autoClearPending')) {
-        deletePendingJobs(JobStatus.Done)
-        deleteDoneFromPending()
+        void clearPendingJobs('done').catch((error) => {
+          console.warn('Unable to clear finished jobs', error)
+        })
       }
     }
   })

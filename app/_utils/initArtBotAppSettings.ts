@@ -1,16 +1,11 @@
 import { libraryStorage, restoredJobsPaused } from 'app/_backup/platform'
-import { deletePendingJobs } from 'app/_controllers/pendingJobsCache'
+import { clearPendingJobs } from 'app/_controllers/clearPendingJobs'
+import { deleteInvalidPendingJobs } from 'app/_db/pendingJobs'
 import { setLoggedInState } from 'app/_store/userStore'
-import { JobStatus } from '_types'
 import { setUserId } from 'app/_api/userInfo'
 import AppSettings from 'app/_data-models/AppSettings'
 
 import { trackNewSession } from './analytics'
-import {
-  deleteDoneFromPending,
-  deleteInvalidPendingJobs,
-  deleteQueuedFromPending
-} from './db'
 import { initWindowLogger } from './debugTools'
 import { loadAuthToken } from './authUtils'
 
@@ -92,9 +87,7 @@ const appLastActive = async () => {
       currentTime - Number(lastActiveTime) > WAIT_TIME_SEC
     ) {
       try {
-        await deleteDoneFromPending()
-        await deleteQueuedFromPending()
-        deletePendingJobs(JobStatus.Done)
+        await clearPendingJobs('stale')
       } catch (err) {
         console.log(`An error occurred while clearing out stale pending items.`)
       }

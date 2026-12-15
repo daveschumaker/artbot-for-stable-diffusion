@@ -6,14 +6,8 @@ import {
   setStorageQuotaLimit,
   setUnsupportedBrowser
 } from 'app/_store/appStore'
-import { JobStatus } from '_types'
 import { filteredGalleryPage, galleryPreviews } from 'app/_db/galleryIndex'
-import {
-  deletePendingJobs,
-  refreshPendingJobFromDb
-} from 'app/_controllers/pendingJobsCache'
-import { isBatchRequest } from './batchRequests'
-import CreateImageRequest from 'app/_data-models/CreateImageRequest'
+import type CreateImageRequest from 'app/_data-models/CreateImageRequest'
 
 export { _getImageDetails, getImageDetails } from 'app/_db/completedImages'
 export { galleryPreviewPage as fetchGalleryPage } from 'app/_db/galleryIndex'
@@ -147,35 +141,6 @@ export const getPrompts = async (promptType: string, promptType2?: string) => {
   )
 }
 
-// Fix interesting race condition where pending jobs appear in "all" jobs,
-// but no actual items are visible.
-export const deleteStalePending = async () => {
-  return await db?.pending
-    ?.filter(function (job: { jobStatus: string }) {
-      return !job.jobStatus
-    })
-    ?.delete()
-}
-
-export const allPendingJobs = async (status?: string) => {
-  try {
-    if (status) {
-      return await db?.pending?.where('jobStatus')?.equals(status)?.sortBy('id')
-    } else {
-      return await db?.pending?.orderBy('id')?.toArray()
-    }
-  } catch (err: any) {
-    if (
-      err.message.indexOf(
-        'A mutation operation was attempted on a database that did not allow mutations'
-      ) >= 0
-    ) {
-      setUnsupportedBrowser(true)
-    }
-    return []
-  }
-}
-
 // Useful for fetching date user first used site.
 export const fetchFirstCompletedJob = async () => {
   return await db?.completed?.orderBy('id')?.limit(1).first()
@@ -183,48 +148,6 @@ export const fetchFirstCompletedJob = async () => {
 
 export const _allCompletedJobs = async () => {
   return await db?.completed?.orderBy('id')?.toArray()
-}
-
-export const deleteDoneFromPending = async () => {
-  await db.pending.where('jobStatus').equals(JobStatus.Done).delete()
-}
-
-export const deleteQueuedFromPending = async () => {
-  const removed = await db.transaction('rw', db.pending, async () => {
-    const jobs = await db.pending
-      .where('jobStatus')
-      .equals(JobStatus.Queued)
-      .filter((job: CreateImageRequest) => !isBatchRequest(job))
-      .toArray()
-    await db.pending.bulkDelete(jobs.map((job: any) => job.id))
-    return jobs
-  })
-  for (const job of removed) await refreshPendingJobFromDb(job.id, job.jobId)
-}
-
-export const deleteInvalidPendingJobs = async () => {
-  // Missing and empty statuses do not appear above '' in the status index.
-  // Avoid decoding thumbnails and source images for an already healthy queue.
-  const library = db
-  await library.transaction('rw', library.pending, async () => {
-    const table = library.pending
-    const [total, valid] = await Promise.all([
-      table.count(),
-      table.where('jobStatus').above('').count()
-    ])
-    if (total === valid) return
-    const [ids, indexed]: [number[], number[]] = await Promise.all([
-      table.toCollection().primaryKeys(),
-      table.where('jobStatus').above('').primaryKeys()
-    ])
-    const good = new Set(indexed)
-    const candidates = await table.bulkGet(ids.filter((id) => !good.has(id)))
-    await table.bulkDelete(
-      candidates
-        .filter((row: CreateImageRequest) => !row.jobStatus)
-        .map((row: CreateImageRequest) => row.id)
-    )
-  })
 }
 
 export const bulkDeleteImages = async (images: Array<number | string>) => {
@@ -364,19 +287,12 @@ export async function parentPreview(parentJobId: string, currentId?: number) {
   return parent
 }
 
-export const getPendingJobDetails = async (jobId: string) => {
-  return await db.pending.where('jobId').equals(jobId).first()
-}
-
 export const updateCompletedJob = async (
   tableId: number,
   updatedObject: object
 ) => {
   await db.completed.update(tableId, updatedObject)
 }
-
-/** One pending row by table id. Unlike allPendingJobs, errors aren't hidden. */
-export const getPendingJobById = (id: number) => db.pending.get(id)
 
 export const addCompletedJobToDexie = async (imageDetails = {}) => {
   try {
@@ -398,45 +314,6 @@ export const addCompletedJobToDexie = async (imageDetails = {}) => {
   }
 }
 
-export const addPendingJobToDexie = async (jobDetails: CreateImageRequest) => {
-  const jobExists = await getPendingJobDetails(jobDetails.jobId)
-
-  if (!jobExists) {
-    // Let Dexie assign a new auto-increment id.
-    delete (jobDetails as { id?: number }).id
-
-    const info = await db.pending.add(jobDetails)
-    return info
-  } else {
-    const info = await db.pending.put({ ...jobDetails })
-    return info
-  }
-}
-
-export const updatePendingJobInDexie = async (
-  tableId: number,
-  updatedObject: any
-) => {
-  return db.pending.update(tableId, updatedObject)
-}
-
-export const updateAllPendingJobs = async (
-  parentJobId: string,
-  updateFields: any
-) => {
-  await db.pending
-    .filter((job: { parentJobId: string; jobStatus: string }) => {
-      return (
-        job.parentJobId === parentJobId && job.jobStatus === JobStatus.Waiting
-      )
-    })
-    .modify((job: any) => {
-      for (const [key, value] of Object.entries(updateFields)) {
-        job[key] = value
-      }
-    })
-}
-
 export const updateCompletedJobByJobId = async (
   jobId: string = '',
   updateFields: any
@@ -451,52 +328,6 @@ export const updateCompletedJobByJobId = async (
         job[key] = value
       }
     })
-}
-
-export const deleteAllPendingErrors = async () => {
-  await db.pending
-    .filter(function (job: { jobStatus: string }) {
-      if (job.jobStatus === JobStatus.Error) {
-        console.log(`Found jobs with error, deleting`)
-        return true
-      }
-    })
-    .delete()
-
-  deletePendingJobs(JobStatus.Error)
-}
-
-export const deleteAllPendingJobs = async () => {
-  const { removed, batches } = await db.transaction(
-    'rw',
-    db.pending,
-    async () => {
-      const jobs = await db.pending
-        .where('jobStatus')
-        .anyOf(JobStatus.Waiting, JobStatus.Queued)
-        .toArray()
-      const removed = []
-      const batches = []
-      for (const job of jobs) {
-        if (job.jobStatus === JobStatus.Queued && isBatchRequest(job)) {
-          batches.push(job)
-        } else {
-          removed.push(job)
-        }
-      }
-      await db.pending.bulkDelete(removed.map((job) => job.id))
-      return { removed, batches }
-    }
-  )
-  for (const job of removed) await refreshPendingJobFromDb(job.id, job.jobId)
-  if (batches.length) {
-    const { cancelPendingJob } = await import('./batchJobs')
-    const results = await Promise.allSettled(
-      batches.map((job) => cancelPendingJob(job, false, 'queued-only'))
-    )
-    const failed = results.find((result) => result.status === 'rejected')
-    if (failed) throw failed.reason
-  }
 }
 
 export const getNextImageDetails = async (timestamp: number) => {
@@ -520,16 +351,8 @@ export const deleteCompletedImageById = async (id: number) => {
   await db.completed.where('id').equals(id).delete()
 }
 
-export const deletePendingJobFromDb = async (jobId: string) => {
-  await db.pending.where('jobId').equals(jobId).delete()
-}
-
 export const imageCount = async () => {
   return await db.completed.count()
-}
-
-export const pendingCount = async () => {
-  return await db.pending.count()
 }
 
 export const initDb = () => {

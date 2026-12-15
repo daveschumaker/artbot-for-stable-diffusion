@@ -1,6 +1,7 @@
 import { useModal } from '@ebay/nice-modal-react'
 import ImageModal from 'app/_modules/ImageModal'
-import { getImageDetails, getPendingJobById } from 'app/_utils/db'
+import { getImageDetails } from 'app/_db/completedImages'
+import { getPendingJobById } from 'app/_db/pendingJobs'
 import { useCallback, useEffect, useState } from 'react'
 import { setImageDetailsModalOpen } from 'app/_store/appStore'
 

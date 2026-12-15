@@ -179,6 +179,8 @@ const load = () => ({
   cache: require('app/_controllers/pendingJobsCache'),
   controller: require('app/_controllers/pendingJobsController'),
   database: require('app/_utils/db'),
+  clearPendingJobs: require('app/_controllers/clearPendingJobs')
+    .clearPendingJobs,
   batches: require('app/_db/batchTransactions'),
   dexie: require('app/_db/dexie').db,
   imageCache: require('app/_utils/imageCache'),
@@ -265,7 +267,7 @@ describe('batched image requests', () => {
     app = load()
     stubBrowserImageHelpers()
     await Promise.all(app.dexie.tables.map((table: any) => table.clear()))
-    await app.cache.deletePendingJobs()
+    app.cache.resetPendingCache()
     app.AppSettings.set('batchImageRequests', true)
   })
 
@@ -562,7 +564,7 @@ describe('batched image requests', () => {
       await app.controller.fetchPendingImageJobs()
       await queue({ numImages: 3 })
       await submitAll()
-      await app.cache.deletePendingJobs()
+      app.cache.resetPendingCache()
       horde.finishAll('horde-1')
       window.dispatchEvent(new Event('focus'))
       await app.controller.fetchPendingImageJobs()
@@ -672,7 +674,7 @@ describe('batched image requests', () => {
       expect(stored.batchCancelRequested).toBe(true)
       expect(stored.batchCancelRetryAt).toBeGreaterThan(Date.now())
       const calls = horde.fetch.mock.calls.length
-      await app.cache.deletePendingJobs()
+      app.cache.resetPendingCache()
       await app.cache.initLoadPendingJobsFromDb()
       await app.batchJobs.checkBatchJob(app.cache.getPendingJob('horde-1'))
       expect(horde.fetch).toHaveBeenCalledTimes(calls)
@@ -1008,7 +1010,7 @@ describe('batched image requests', () => {
       })
 
       // They survive a reload, like single-image done rows.
-      await app.cache.deletePendingJobs()
+      app.cache.resetPendingCache()
       await app.cache.initLoadPendingJobsFromDb()
       expect(allCached()).toHaveLength(3)
     })
@@ -1287,7 +1289,7 @@ describe('batched image requests', () => {
           return 'RAW'
         }
       )
-      const clearing = app.database.deleteAllPendingJobs()
+      const clearing = app.clearPendingJobs('pending')
       try {
         await waitFor(() => expect(horde.deletes).toHaveLength(2))
       } finally {
@@ -1454,8 +1456,8 @@ describe('batched image requests', () => {
       await submitBatch(2)
       const job = app.cache.getPendingJob('horde-1')
       app.cache.updatePendingJobV2({ ...job, jobStatus: JobStatus.Queued })
-      await app.database.deleteQueuedFromPending()
-      await app.cache.deletePendingJobs()
+      await app.clearPendingJobs('stale')
+      app.cache.resetPendingCache()
       await app.cache.initLoadPendingJobsFromDb()
       horde.finishAll('horde-1')
       await poll()
@@ -1644,10 +1646,10 @@ describe('batched image requests', () => {
       await queue({ numImages: 1 })
       horde.finish('horde-1', 1)
       horde.fetch.mockResolvedValueOnce(response(503))
-      await app.database.deleteAllPendingJobs()
+      await app.clearPendingJobs('pending')
       expect(allCached().map((row) => row.jobId)).toEqual(['horde-1'])
       expect(await app.dexie.pending.count()).toBe(1)
-      await app.database.deleteAllPendingJobs()
+      await app.clearPendingJobs('pending')
       expect(horde.deletes).toEqual(['horde-1'])
       expect(await savedImages()).toHaveLength(1)
     })
@@ -1735,7 +1737,7 @@ describe('batched image requests', () => {
         batchKudosAssigned: 7
       })
       horde.requests.get('horde-1')!.gone = true
-      await app.cache.deletePendingJobs()
+      app.cache.resetPendingCache()
       await app.cache.initLoadPendingJobsFromDb()
       await poll()
       expect(app.cache.getPendingJob('horde-1')).toMatchObject({
@@ -1749,7 +1751,7 @@ describe('batched image requests', () => {
       horde.finishAll('horde-1')
       mockImages.validUrls = new Set()
       await app.batchJobs.cancelPendingJob(app.cache.getPendingJob('horde-1'))
-      await app.cache.deletePendingJobs()
+      app.cache.resetPendingCache()
       await app.cache.initLoadPendingJobsFromDb()
       const job = app.cache.getPendingJob('horde-1')
       const writes = jest.spyOn(app.dexie.pending, 'update')
@@ -1790,7 +1792,7 @@ describe('batched image requests', () => {
           new DOMException('Storage full', 'QuotaExceededError')
         )
       await app.batchJobs.cancelPendingJob(app.cache.getPendingJob('horde-1'))
-      await app.cache.deletePendingJobs()
+      app.cache.resetPendingCache()
       await app.cache.initLoadPendingJobsFromDb()
       horde.requests.get('horde-1')!.gone = true
       app.appStore.setStorageQuotaLimit(false)

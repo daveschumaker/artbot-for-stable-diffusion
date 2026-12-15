@@ -6,7 +6,7 @@ import { modelStore } from 'app/_store/modelStore'
 import { SourceProcessing } from './promptUtils'
 import { setPendingJob } from 'app/_controllers/pendingJobsCache'
 import AppSettings from 'app/_data-models/AppSettings'
-import { addPendingJobToDexie } from './db'
+import { addPendingJobToDexie } from 'app/_db/pendingJobs'
 import { db } from 'app/_db/dexie'
 import { splitIntoRequests } from './batchRequests'
 

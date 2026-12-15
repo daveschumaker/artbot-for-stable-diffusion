@@ -6,7 +6,6 @@ import '@szhsin/react-menu/dist/transitions/slide.css'
 import { useCallback, useEffect, useState } from 'react'
 import {
   deleteCompletedImage,
-  deletePendingJobFromDb,
   getImageDetails,
   firstRelatedImageId,
   updateCompletedJob
@@ -100,9 +99,8 @@ const ImageOptionsWrapper = ({
 
   const handleDeleteImageConfirm = useCallback(async () => {
     handleDeleteImageClick()
-    await deletePendingJobFromDb(imageDetails.jobId as string)
+    await deletePendingJob(imageDetails.jobId as string)
     await deleteCompletedImage(imageDetails.jobId as string)
-    deletePendingJob(imageDetails.jobId as string)
     getImageDetails.delete(imageDetails.jobId as string) // bust memoization cache
     confirmationModal.remove()
     handleClose()
