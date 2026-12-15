@@ -72,6 +72,109 @@ test('the gallery shows every image in a real library', async ({ page }) => {
   await expectNoCrash(page)
 })
 
+test('gallery defers tooltips, menu options and notifications until first use', async ({
+  page
+}) => {
+  const loaded = new Set<string>()
+  const tooltip = Promise.withResolvers<void>()
+  const html = await (await page.request.get('/artbot/images')).text()
+  await page.route('**/_next/static/chunks/*.js*', async (route) => {
+    const response = await route.fetch()
+    const source = await response.text()
+    // The return to Create can prefetch react-tooltip after hydration.
+    // It must stay out of the gallery's initial scripts.
+    if (
+      source.includes('DEFAULT_TOOLTIP_ID') &&
+      html.includes(new URL(response.url()).pathname)
+    )
+      loaded.add('initial tooltip library')
+    if (source.includes('data-gallery-tooltip')) {
+      loaded.add('tooltip')
+      await tooltip.promise
+    }
+    if (source.includes('ArtBot Prefs')) loaded.add('menu')
+    if (source.includes('Toastify__toast')) loaded.add('notifications')
+    await route.fulfill({ response })
+  })
+  const [first, second] = realImages.slice(0, 2).map((row, i) => ({
+    ...row,
+    prompt: 'tile prompt ' + i
+  }))
+  await seed(page, { completed: [first, second] })
+  const link = (id: string) => page.locator(`a[href="/artbot/image/${id}"]`)
+  await expect(link(first.jobId)).toBeVisible()
+  expect([...loaded]).toEqual([])
+
+  // Move while the first chunk is still in flight. Only the latest intent
+  // should be shown, without requiring a second hover on the same tile.
+  await link(first.jobId).hover()
+  await expect.poll(() => loaded.has('tooltip')).toBe(true)
+  await link(second.jobId).hover()
+  tooltip.resolve()
+  await expect(page.getByRole('tooltip')).toBeInViewport()
+  await expect(page.getByRole('tooltip')).toContainText(second.prompt)
+  await page.mouse.move(1, 1)
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+  await link(first.jobId).focus()
+  await expect(page.getByRole('tooltip')).toContainText(first.prompt)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('tooltip')).toHaveCount(0)
+
+  await page.locator('header .tabler-icon-menu-deep').click()
+  const option = page.getByText('ArtBot Prefs', { exact: true })
+  await expect(option).toBeInViewport()
+  expect([...loaded]).toEqual(['tooltip', 'menu'])
+  await page.keyboard.press('Escape')
+  await expect(option).not.toBeInViewport()
+
+  // Simulate a missing original without changing the gallery page.
+  await page.evaluate(() => {
+    const table = (window as any)._artbotDb.completed
+    const where = table.where.bind(table)
+    table.where = (key: string) =>
+      key === 'jobId'
+        ? { equals: () => ({ first: async () => undefined }) }
+        : where(key)
+  })
+  await link(first.jobId).click()
+  await expect(
+    page.getByRole('alert').filter({ hasText: 'Unable to open this image' })
+  ).toBeVisible()
+  expect(loaded.has('notifications')).toBe(true)
+  await expectNoCrash(page)
+})
+
+test('gallery header can open and disable saved worker restrictions', async ({
+  page
+}) => {
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'appConfig',
+      JSON.stringify({
+        v: '1',
+        useAllowedWorkers: true,
+        allowedWorkers: [{ label: 'Test worker', value: 'test' }]
+      })
+    )
+  })
+  await page.goto('/artbot/images')
+  const warning = page.getByRole('button', { name: 'View worker restrictions' })
+  await warning.click()
+  const toggle = page.getByRole('checkbox', {
+    name: /only send jobs to specific workers/
+  })
+  await expect(toggle).toBeChecked()
+  await toggle.uncheck()
+  await expect(toggle).not.toBeChecked()
+  await page.keyboard.press('Escape')
+  await expect(warning).toHaveCount(0)
+  expect(
+    await page.evaluate(
+      () => JSON.parse(localStorage.getItem('appConfig')!).useAllowedWorkers
+    )
+  ).toBe(false)
+})
+
 test('gallery loads thumbnails and a single count before fetching the viewer on demand', async ({
   page
 }) => {

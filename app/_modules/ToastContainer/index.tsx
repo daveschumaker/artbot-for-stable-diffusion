@@ -1,18 +1,26 @@
 'use client'
 
-// Handle isse with newer versions of NextJS (v13.4+)
-// Via: https://github.com/fkhadra/react-toastify/issues/951
-
-import dynamic from 'next/dynamic'
+import { useStore } from 'statery'
+import { toastStore } from 'app/_utils/notificationUtils'
 import 'react-toastify/dist/ReactToastify.css'
 
-const DynamicToastContainer = dynamic(
-  () => import('react-toastify').then((module) => module.ToastContainer),
-  {
-    ssr: false
+export default function ToastContainer() {
+  const { Container, fallback } = useStore(toastStore)
+  if (fallback) {
+    return (
+      <div
+        role="alert"
+        className="fixed top-4 inset-x-4 z-50 mx-auto w-fit rounded bg-white p-4 text-black shadow"
+      >
+        {fallback}
+        <button
+          className="ml-3 underline"
+          onClick={() => toastStore.set(() => ({ fallback: '' }))}
+        >
+          Dismiss
+        </button>
+      </div>
+    )
   }
-)
-
-const ToastContainer = (props: any) => <DynamicToastContainer {...props} />
-
-export default ToastContainer
+  return Container ? <Container /> : null
+}

@@ -1,15 +1,75 @@
-import { memo, type MouseEvent } from 'react'
+import { memo, useState, type MouseEvent, type ReactNode } from 'react'
+import dynamic from 'next/dynamic'
 import isMobile from 'is-mobile'
 import { IconCircleCheck, IconInfoCircleFilled } from '@tabler/icons-react'
-import { Tooltip } from 'react-tooltip'
-import 'react-tooltip/dist/react-tooltip.css'
-import tooltipStyles from 'app/_components/TooltipComponent/tooltip.module.css'
 import MasonryLayout from 'app/_modules/MasonryLayout'
 import GalleryImageLink from './GalleryImageLink'
 import Image from './Image'
 import styles from './galleryTiles.module.css'
 
 import type { GalleryPreview } from 'app/_db/galleryPreviews'
+
+const GalleryTooltip = dynamic(() => import('./GalleryTooltip'), {
+  // Never suspend the gallery while a first hover is downloading.
+  loading: () => null
+})
+
+// Delegate to one container so moving between tiles doesn't rerender the
+// grid. Keep the original image identity across changes of page or filter.
+function TileGroup({
+  children,
+  images,
+  showTooltips
+}: {
+  children: ReactNode
+  images: GalleryPreview[]
+  showTooltips: boolean
+}) {
+  const [active, setActive] = useState<{
+    index: number
+    jobId: string
+    anchor: HTMLElement
+  }>()
+  function show(target: EventTarget) {
+    if (!showTooltips || !(target instanceof Element)) return
+    const anchor = target.closest<HTMLElement>('[data-gallery-index]')
+    if (!anchor) return
+    const index = Number(anchor.dataset.galleryIndex)
+    const image = images[index]
+    if (image) setActive({ index, jobId: image.jobId, anchor })
+  }
+  return (
+    <div
+      className="relative mt-4 flex flex-wrap justify-center gap-3 md:justify-start"
+      onPointerOver={(event) => {
+        if (event.pointerType !== 'touch') show(event.target)
+      }}
+      onPointerOut={(event) => {
+        const tile = (event.target as Element).closest('[data-gallery-index]')
+        if (
+          event.relatedTarget instanceof Node &&
+          tile?.contains(event.relatedTarget)
+        )
+          return
+        setActive(undefined)
+      }}
+      onFocus={(event) => show(event.target)}
+      onBlur={() => setActive(undefined)}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') setActive(undefined)
+      }}
+    >
+      {children}
+      {active && images[active.index]?.jobId === active.jobId && (
+        <GalleryTooltip
+          key={active.jobId}
+          image={images[active.index]}
+          anchor={active.anchor}
+        />
+      )}
+    </div>
+  )
+}
 
 interface GalleryTilesProps {
   images: GalleryPreview[]
@@ -76,31 +136,9 @@ function GalleryTiles({
   })
 
   return (
-    <>
-      <div className="relative mt-4 flex flex-wrap justify-center gap-3 md:justify-start">
-        {grid ? tiles : <MasonryLayout gap={8}>{tiles}</MasonryLayout>}
-      </div>
-      {showTooltips && tiles.length > 0 && (
-        <Tooltip
-          anchorSelect="[data-gallery-index]"
-          className={tooltipStyles['tooltip-wrapper']}
-          place="bottom"
-          render={({ activeAnchor }) => {
-            const image = images[Number(activeAnchor?.dataset.galleryIndex)]
-            if (!image) return null
-            return (
-              <div
-                className={`${tooltipStyles.tooltip} font-mono text-xs break-words`}
-              >
-                <div className="mb-2">{image.prompt}</div>
-                {image.model && <div>Model: {image.model}</div>}
-                <div>Sampler: {image.sampler}</div>
-              </div>
-            )
-          }}
-        />
-      )}
-    </>
+    <TileGroup images={images} showTooltips={showTooltips}>
+      {grid ? tiles : <MasonryLayout gap={8}>{tiles}</MasonryLayout>}
+    </TileGroup>
   )
 }
 
