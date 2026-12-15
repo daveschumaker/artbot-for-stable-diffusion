@@ -44,6 +44,7 @@
   "dependencies": {
     "@asc0910/exif-library": "github:asc0910/exif-library",
     "@ebay/nice-modal-react": "1.2.13",
+    "@floating-ui/dom": "1.5.3",
     "@radix-ui/react-checkbox": "1.4.1",
     "@radix-ui/react-navigation-menu": "1.4.1",
     "@szhsin/react-menu": "4.5.2",
