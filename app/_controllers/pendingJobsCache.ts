@@ -15,7 +15,7 @@ import {
   deletePendingJobFromDb,
   getPendingJobById,
   updatePendingJobInDexie
-} from 'app/_utils/db'
+} from 'app/_db/pendingJobs'
 
 declare global {
   interface Window {
@@ -367,22 +367,26 @@ export const refreshPendingJobFromDb = async (
   }
 }
 
-export const deletePendingJobs = async (status?: any) => {
+// Clear only the primary keys removed by the committed transaction. A card
+// may still be a placeholder, or another tab may have changed its jobId.
+export function evictPendingRows(ids: number[]) {
+  if (!ids.length) return
+  const removed = new Set(ids)
+  for (const id of removed) {
+    deferred.delete(id)
+    timestampOrder.delete(id)
+  }
+  for (const [key, job] of Object.entries(pendingJobs)) {
+    if (removed.has(job.id)) delete pendingJobs[key]
+  }
   markChanged()
-  if (!status || status === JobStatus.Done) {
-    deferred.clear()
-    timestampOrder.clear()
-  }
-  if (status) {
-    const jobs = { ...pendingJobs }
-    for (const key in jobs) {
-      if (jobs[key]?.jobStatus === status) {
-        delete pendingJobs[key]
-      }
-    }
-  } else {
-    pendingJobs = {}
-  }
+}
+
+export function resetPendingCache() {
+  deferred.clear()
+  timestampOrder.clear()
+  pendingJobs = {}
+  markChanged()
 }
 
 export const deletePendingJob = async (jobId: string) => {

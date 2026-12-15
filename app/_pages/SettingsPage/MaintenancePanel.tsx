@@ -6,7 +6,7 @@ import { Button } from 'app/_components/Button'
 import { appBackup, withScreenAwake } from 'app/_backup'
 import { libraryStorage } from 'app/_backup/platform'
 import { db } from 'app/_db/dexie'
-import { deletePendingJobs } from 'app/_controllers/pendingJobsCache'
+import { resetPendingCache } from 'app/_controllers/pendingJobsCache'
 import { useBackupOperation } from './BackupOperations'
 import { useSettings } from './SettingsContext'
 import { SETTINGS_DEFAULTS } from 'app/_data-models/settingsSchema'
@@ -187,7 +187,7 @@ export default function MaintenancePanel() {
                 pending,
                 signal
               )
-              await deletePendingJobs()
+              resetPendingCache()
               setMessage(
                 `${count} pending items removed. Completed images were kept.`
               )

@@ -40,7 +40,7 @@ import {
   reserveBatchStatusFetch,
   retryFailedBatch
 } from 'app/_db/batchTransactions'
-import { getPendingJobById, updatePendingJobInDexie } from './db'
+import { getPendingJobById, updatePendingJobInDexie } from 'app/_db/pendingJobs'
 
 // The Horde allows 10 status calls a minute per request.
 const STATUS_MIN_INTERVAL_MS = 6500

@@ -1,11 +1,11 @@
 /* eslint-disable @next/next/no-img-element */
 import { JobStatus } from '_types'
 import styles from './pendingPanel.module.css'
+import { getPendingJobDetails } from 'app/_db/pendingJobs'
 import {
   deleteCompletedImage,
   deleteImageFromDexie,
   getImageDetails,
-  getPendingJobDetails,
   updateCompletedJobByJobId
 } from 'app/_utils/db'
 import {

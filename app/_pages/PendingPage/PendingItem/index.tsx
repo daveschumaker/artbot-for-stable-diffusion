@@ -96,11 +96,6 @@ const PendingItem = memo(
       setNewImageReady('')
     }
 
-    const handleRemovePanel = () => {
-      deletePendingJob(jobId)
-      handleCloseClick(jobId)
-    }
-
     const handleCopyPromptClick = async (imageDetails: any) => {
       const source =
         imageDetails.jobStatus === JobStatus.Done && imageDetails.hordeRequestId
@@ -164,9 +159,14 @@ const PendingItem = memo(
           }}
         >
           {processDoneOrError ? (
-            <div className={styles.CloseButton} onClick={handleRemovePanel}>
+            <button
+              type="button"
+              aria-label="Remove from queue"
+              className={styles.CloseButton}
+              onClick={() => handleCloseClick(jobId)}
+            >
               <IconX width={28} color="white" />
-            </div>
+            </button>
           ) : null}
           <div className={styles.InfoPanel}>
             <ImageThumbnail

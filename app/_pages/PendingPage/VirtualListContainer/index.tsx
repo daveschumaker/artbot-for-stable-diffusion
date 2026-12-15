@@ -5,7 +5,6 @@ import Linker from 'app/_components/Linker'
 import DeferredCard from 'app/_modules/PendingPanel/DeferredCard'
 import PendingItem from 'app/_pages/PendingPage/PendingItem'
 import usePendingImageModal from '../usePendingImageModal'
-import { deletePendingJobFromDb } from 'app/_utils/db'
 import { deletePendingJob } from 'app/_controllers/pendingJobsCache'
 import { fetchPendingImageJobs } from 'app/_controllers/pendingJobsController'
 
@@ -25,8 +24,7 @@ export default function VirtualListContainer({
   const [listHeight, setListHeight] = useState(0)
 
   const onClosePanel = async (jobId: string) => {
-    await deletePendingJobFromDb(jobId)
-    deletePendingJob(jobId)
+    await deletePendingJob(jobId)
     fetchPendingImageJobs()
   }
 
@@ -48,9 +46,7 @@ export default function VirtualListContainer({
           </div>
         )}
         <PendingItem
-          handleCloseClick={() => {
-            onClosePanel(job.jobId)
-          }}
+          handleCloseClick={onClosePanel}
           onImageClick={handleShowModalClick}
           // onHideClick={}
           jobDetails={job}

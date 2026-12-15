@@ -7,7 +7,8 @@ import {
 import { generateBase64Thumbnail } from './imageUtils'
 import { promptMetadataText, withPromptMetadata } from './promptMetadata'
 import { saveBatchImageAndCard } from 'app/_db/batchTransactions'
-import { getImageDetails, updatePendingJobInDexie } from './db'
+import { getImageDetails } from 'app/_db/completedImages'
+import { updatePendingJobInDexie } from 'app/_db/pendingJobs'
 import {
   batchFields,
   type PendingBatch,

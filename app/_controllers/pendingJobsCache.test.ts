@@ -11,7 +11,8 @@ import {
   createPanelSnapshotReader,
   initLoadPendingJobsFromDb,
   refreshPendingJobFromDb,
-  deletePendingJobs,
+  evictPendingRows,
+  resetPendingCache,
   deletePendingJob,
   getPendingJob,
   getAllPendingJobs,
@@ -21,14 +22,7 @@ import {
   updatePendingJobId,
   failWaitingSiblingsInCache
 } from './pendingJobsCache'
-import { deletePendingJobFromDb, getPendingJobById } from 'app/_utils/db'
 import { JobStatus } from '_types'
-
-jest.mock('app/_utils/db', () => ({
-  deletePendingJobFromDb: jest.fn(),
-  getPendingJobById: jest.fn(),
-  updatePendingJobInDexie: jest.fn()
-}))
 
 const mockJob = {
   id: 1,
@@ -38,9 +32,8 @@ const mockJob = {
 
 describe('Pending Jobs Tests', () => {
   beforeEach(async () => {
-    await deletePendingJobs()
+    resetPendingCache()
     await db.pending.clear()
-    ;(deletePendingJobFromDb as jest.Mock).mockClear()
   })
 
   it('reuses Done cards through progress and refreshes changed or removed cards', async () => {
@@ -150,7 +143,7 @@ describe('Pending Jobs Tests', () => {
       await reconcilePendingJobs([2])
       expect(read().done).toHaveLength(99)
       const late = loadDoneCard(3)
-      await deletePendingJobs(JobStatus.Done)
+      evictPendingRows(history.map((card) => card.id))
       await late
       expect(read().done).toEqual([])
       expect(getActivePendingJobs()).toEqual([mockJob])
@@ -161,14 +154,15 @@ describe('Pending Jobs Tests', () => {
 
   describe('refreshPendingJobFromDb, after another tab claims a job', () => {
     const otherJob = { id: 2, jobId: 'other', jobStatus: JobStatus.Queued }
-    const getRow = getPendingJobById as jest.Mock
+    let getRow: jest.SpyInstance
 
     beforeEach(async () => {
-      await deletePendingJobs()
       setPendingJob(mockJob)
       setPendingJob(otherJob)
-      getRow.mockReset()
+      getRow = jest.spyOn(db.pending, 'get')
     })
+
+    afterEach(() => getRow.mockRestore())
 
     it('replaces the stale entry with the submitted job', async () => {
       const submitted = {
@@ -217,15 +211,19 @@ describe('Pending Jobs Tests', () => {
   })
 
   it('deletes a specific pending job', async () => {
+    await db.pending.add(mockJob)
     setPendingJob(mockJob)
     await deletePendingJob('123')
     expect(getPendingJob('123')).toBeUndefined()
+    expect(await db.pending.get(mockJob.id)).toBeUndefined()
   })
 
-  it('deletes all pending jobs with a specific status', async () => {
+  it('evicts only committed row ids even when cached statuses match', () => {
     setPendingJob({ ...mockJob, jobStatus: JobStatus.Processing })
-    await deletePendingJobs(JobStatus.Processing)
-    expect(getAllPendingJobs()).toEqual([])
+    const other = { id: 2, jobId: 'other', jobStatus: JobStatus.Processing }
+    setPendingJob(other)
+    evictPendingRows([mockJob.id])
+    expect(getAllPendingJobs()).toEqual([other])
   })
 
   it('sets a new pending job', () => {
@@ -249,11 +247,13 @@ describe('Pending Jobs Tests', () => {
     ])
   })
 
-  it('updates a pending job', () => {
+  it('updates a pending job', async () => {
+    await db.pending.add(mockJob)
     setPendingJob(mockJob)
     const updatedJob = { ...mockJob, jobStatus: JobStatus.Processing }
-    updatePendingJobV2(updatedJob)
+    await updatePendingJobV2(updatedJob)
     expect(getPendingJob('123')).toEqual(updatedJob)
+    expect(await db.pending.get(mockJob.id)).toEqual(updatedJob)
   })
 
   it('updates pending job properties', () => {

@@ -22,13 +22,8 @@ import {
   claimPendingJobForSubmission,
   rejectBatchSubmission
 } from 'app/_db/batchTransactions'
-import {
-  addCompletedJobToDexie,
-  addImageToDexie,
-  deletePendingJobFromDb,
-  getImageDetails,
-  updateAllPendingJobs
-} from './db'
+import { updateAllPendingJobs } from 'app/_db/pendingJobs'
+import { addCompletedJobToDexie, addImageToDexie, getImageDetails } from './db'
 import { createNewImage } from './imageUtils'
 import { CREATE_NEW_JOB_INTERVAL } from '_constants'
 import { isAppActive, logError, uuidv4 } from './appUtils'
@@ -68,8 +63,7 @@ const checkImageJob = async (jobId: string): Promise<CheckImage> => {
     const { success, status = '' } = data
 
     if (status === 'NOT_FOUND') {
-      deletePendingJob(jobId)
-      await deletePendingJobFromDb(jobId)
+      await deletePendingJob(jobId)
       return {
         success: false,
         status: 'NOT_FOUND'

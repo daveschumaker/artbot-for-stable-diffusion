@@ -22,11 +22,8 @@ import {
   type PendingBatch
 } from './batchState'
 import { saveBatchImageAndCard, settleBatch } from 'app/_db/batchTransactions'
-import {
-  fetchCompletedJobsById,
-  getPendingJobById,
-  updatePendingJobInDexie
-} from './db'
+import { getPendingJobById, updatePendingJobInDexie } from 'app/_db/pendingJobs'
+import { fetchCompletedJobsById } from './db'
 
 export const finishRequest = async (
   job: PendingBatch,

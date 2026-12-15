@@ -1,5 +1,79 @@
 import { expect, test } from '@playwright/test'
-import { createTestImage, mockBackend, trackPageErrors } from './helpers'
+import {
+  createTestImage,
+  finishFixtureSetup,
+  mockBackend,
+  trackPageErrors
+} from './helpers'
+
+test('clearing and closing cards updates both queue tabs and keeps gallery images', async ({
+  page,
+  context
+}) => {
+  await mockBackend(page)
+  await page.goto('/artbot/settings')
+  await page.waitForFunction(() => !!(window as any)._artbotDb?.pending)
+  await page.evaluate(
+    async (thumbnail) => {
+      const db = (window as any)._artbotDb
+      const done = ['a', 'b'].map((jobId) => ({
+        jobId,
+        prompt: 'finished ' + jobId,
+        jobStatus: 'done',
+        timestamp: Date.now(),
+        models: ['Deliberate'],
+        thumbnail,
+        width: 64,
+        height: 64
+      }))
+      await db.completed.bulkAdd(
+        done.map((job) => ({ ...job, base64String: thumbnail }))
+      )
+      await db.pending.bulkAdd([
+        ...done,
+        {
+          jobId: 'error',
+          jobStatus: 'error',
+          errorMessage: 'Queue test error',
+          timestamp: Date.now(),
+          models: ['Deliberate'],
+          prompt: 'failed request'
+        }
+      ])
+    },
+    (await createTestImage()).toString('base64')
+  )
+  await finishFixtureSetup(page)
+  const other = await context.newPage()
+  await mockBackend(other)
+  const tabs = [page, other]
+  const expectCount = async (count: number) => {
+    for (const tab of tabs) {
+      await expect(
+        tab.getByRole('heading', {
+          name: 'Image queue: All images (' + count + ')'
+        })
+      ).toBeVisible({ timeout: 15000 })
+    }
+  }
+  await Promise.all(tabs.map((tab) => tab.goto('/artbot/pending')))
+  await expectCount(3)
+  const clear = page.getByRole('button', { name: 'Clear jobs' })
+  await clear.click()
+  await page.getByRole('button', { name: 'Error', exact: true }).click()
+  await expectCount(2)
+  await other.getByRole('button', { name: 'Remove from queue' }).first().click()
+  await expectCount(1)
+  await clear.click()
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await expectCount(0)
+  expect(
+    await page.evaluate(async () => {
+      const db = (window as any)._artbotDb
+      return [await db.pending.count(), await db.completed.count()]
+    })
+  ).toEqual([0, 2])
+})
 
 test('large histories load visible cards only, including after a resize and sort', async ({
   page

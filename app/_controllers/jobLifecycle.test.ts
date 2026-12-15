@@ -122,6 +122,7 @@ const load = () => ({
   cache: require('app/_controllers/pendingJobsCache'),
   controller: require('app/_controllers/pendingJobsController'),
   database: require('app/_utils/db'),
+  pending: require('app/_db/pendingJobs'),
   batches: require('app/_db/batchTransactions'),
   dexie: require('app/_db/dexie').db,
   imageCache: require('app/_utils/imageCache'),
@@ -185,7 +186,7 @@ describe('image job lifecycle', () => {
     app = load()
     stubBrowserImageHelpers()
     await Promise.all(app.dexie.tables.map((table: any) => table.clear()))
-    await app.cache.deletePendingJobs()
+    app.cache.resetPendingCache()
   })
 
   afterEach(() => {
@@ -269,7 +270,7 @@ describe('image job lifecycle', () => {
     it('creates one waiting job per requested image', async () => {
       await queueJobs({ numImages: 3 })
 
-      expect(await app.database.pendingCount()).toBe(3)
+      expect(await app.pending.pendingCount()).toBe(3)
       expect(allCached().map((job) => job.jobStatus)).toEqual(
         Array(3).fill(JobStatus.Waiting)
       )
@@ -305,7 +306,7 @@ describe('image job lifecycle', () => {
       )
 
       expect(result).toEqual([])
-      expect(await app.database.pendingCount()).toBe(0)
+      expect(await app.pending.pendingCount()).toBe(0)
     })
 
     it.each([
@@ -318,12 +319,12 @@ describe('image job lifecycle', () => {
 
       await app.pendingUtils.createPendingJob(params)
 
-      expect(await app.database.pendingCount()).toBe(expected)
+      expect(await app.pending.pendingCount()).toBe(expected)
     })
 
     it('reloads waiting jobs from IndexedDB after a page refresh', async () => {
       await queueJobs({ numImages: 2 })
-      await app.cache.deletePendingJobs()
+      app.cache.resetPendingCache()
       expect(allCached()).toEqual([])
 
       await app.cache.initLoadPendingJobsFromDb()
@@ -372,10 +373,10 @@ describe('image job lifecycle', () => {
       })
 
       await waitFor(async () => {
-        const stored = await app.database.getPendingJobDetails('horde-1')
+        const stored = await app.pending.getPendingJobDetails('horde-1')
         expect(stored.jobStatus).toBe(JobStatus.Queued)
       })
-      expect(await app.database.pendingCount()).toBe(1)
+      expect(await app.pending.pendingCount()).toBe(1)
     })
 
     it('sends at most two jobs per pass', async () => {
@@ -555,7 +556,7 @@ describe('image job lifecycle', () => {
       expect(result).toEqual({ success: false, status: 'NOT_FOUND' })
       expect(app.cache.getPendingJob('horde-1')).toBeUndefined()
       await waitFor(async () => {
-        expect(await app.database.pendingCount()).toBe(0)
+        expect(await app.pending.pendingCount()).toBe(0)
       })
     })
 
