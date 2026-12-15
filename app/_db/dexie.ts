@@ -1,6 +1,7 @@
 import Dexie from 'dexie'
 import { DATABASE_VERSION } from './version'
 import { trackGalleryWrites } from './gallerySnapshot'
+import { trackThumbnailWrites } from './galleryThumbnails'
 import {
   assertLibraryWritable,
   backupBusy,
@@ -101,6 +102,7 @@ const normalizeCompletedRow = (row: any) => {
 const applicationDatabase = (name?: string) => {
   const database = new MySubClassedDexie(name)
   trackGalleryWrites(database)
+  trackThumbnailWrites(database)
   database.completed.hook('reading', normalizeCompletedRow)
   for (const table of database.tables) {
     table.hook('creating', () => assertLibraryWritable(database.name))

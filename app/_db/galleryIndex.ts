@@ -1,6 +1,7 @@
 import Dexie, { cmp, type ObservabilitySet, RangeSet } from 'dexie'
 import { SourceProcessing } from 'app/_data-models/SourceProcessing'
 import { db, type MySubClassedDexie } from './dexie'
+import { prepareThumbnails, thumbnailState } from './galleryThumbnails'
 import {
   GalleryPreviews,
   type GalleryPreview,
@@ -141,12 +142,13 @@ class GalleryIndex {
     for (let i = 0; i < changed.length; i += chunkSize) {
       const ids = changed.slice(i, i + chunkSize)
       const revision = this.previews.revision
+      const state = thumbnailState(this.library, true)
       const rows = await this.library.completed.bulkGet(ids)
       for (const id of ids) this.entries.delete(id)
       for (const row of rows) {
         if (!row) continue
         this.entries.set(row.id, metadata(row))
-        this.previews.remember(row, revision)
+        this.previews.remember(row, revision, state)
       }
     }
   }
@@ -166,10 +168,11 @@ class GalleryIndex {
         const chunk =
           last === undefined ? table : table.where(':id').above(last)
         const revision = this.previews.revision
+        const state = thumbnailState(this.library, true)
         const rows = await chunk.limit(chunkSize).toArray()
         for (const row of rows) {
           this.entries.set(row.id, metadata(row))
-          this.previews.remember(row, revision)
+          this.previews.remember(row, revision, state)
         }
         if (rows.length < chunkSize) break
         last = rows[rows.length - 1].id
@@ -281,20 +284,24 @@ export async function galleryPreviewPage(
 ): Promise<{ images: GalleryPreview[]; totalImages: number }> {
   const index = galleryIndex()
   const { library, previews } = index
+  const cached = previews.empty && thumbnailState(library)
+  if (cached) prepareThumbnails()
   if (query.filterType === 'all') {
     const ordered = library.completed.orderBy('timestamp')
     if (query.sort !== 'old') ordered.reverse()
-    // On a fresh page every key would miss. Let Dexie use a single bounded
-    // timestamp-index read instead of getting keys and fetching each row.
-    if (!query.offset && previews.empty) {
+    // Keep the single bounded read for the first visit to an uncached
+    // library. On reload only timestamp keys and missing rows are needed.
+    if (!query.offset && previews.empty && !cached) {
       const revision = previews.revision
+      const state = thumbnailState(library, true)
       const [rows, totalImages] = await Promise.all([
         ordered.limit(query.limit).toArray(),
         library.completed.count()
       ])
       const images = rows.map((row: GallerySource) =>
-        previews.remember(row, revision)
+        previews.remember(row, revision, state)
       )
+      previews.persist(library, images)
       return { images, totalImages }
     }
     const [images, totalImages] = await Promise.all([
