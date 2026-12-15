@@ -31,7 +31,7 @@ export const SETTINGS_DEFAULTS: SettingsValues = {
   imageDownloadFormat: 'jpg',
   imagesPerPage: 50,
   maxConcurrency: 5,
-  batchImageRequests: false,
+  batchImageRequests: true,
   useTrusted: true,
   slow_workers: true,
   allowNsfwImages: false,

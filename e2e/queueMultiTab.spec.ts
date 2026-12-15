@@ -1,5 +1,5 @@
 import { expect, Page, test } from '@playwright/test'
-import { mockBackend, MODEL } from './helpers'
+import { disableBatching, mockBackend, MODEL } from './helpers'
 
 test('switching tabs while jobs are queued never submits the same batch twice', async ({
   page,
@@ -60,6 +60,7 @@ test('switching tabs while jobs are queued never submits the same batch twice', 
       })
     })
   }
+  await disableBatching(page)
   await setup(page)
   await page.goto('/artbot/create')
   await page.waitForLoadState('networkidle')

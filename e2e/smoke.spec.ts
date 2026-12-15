@@ -122,7 +122,7 @@ test('creating an image takes it from prompt to gallery', async ({ page }) => {
 
   await finishFixtureSetup(page)
   await page.goto('/artbot/images')
-  const thumbnail = page.locator('a[href="/artbot/image/e2e-job"]').first()
+  const thumbnail = page.locator('a[href="/artbot/image/horde-image"]').first()
   await expect(thumbnail).toBeVisible()
   await thumbnail.click()
 
@@ -130,7 +130,7 @@ test('creating an image takes it from prompt to gallery', async ({ page }) => {
   await expectImageToDisplay(page, 'a cat in a hat')
 
   await finishFixtureSetup(page)
-  await page.goto('/artbot/image/e2e-job')
+  await page.goto('/artbot/image/horde-image')
   await expectImageToDisplay(page, 'a cat in a hat')
   expect(errors).toEqual([])
 })

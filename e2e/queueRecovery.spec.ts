@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test'
-import { finishFixtureSetup, mockBackend } from './helpers'
+import { disableBatching, finishFixtureSetup, mockBackend } from './helpers'
 
 // This drives the real app through the browser and Horde API boundary. No
 // internal controller mocks: the pending records are the persistence contract.
 test('ten queued images survive a reload before the first activity heartbeat', async ({
   page
 }) => {
+  await disableBatching(page)
   await page.addInitScript(() => {
     if (!localStorage.getItem('e2eActivitySeeded')) {
       localStorage.setItem(
@@ -96,7 +97,9 @@ for (const status of [429, 503]) {
         )
         .toBe(true)
       await page.goto('/artbot/pending')
-      await page.getByRole('button', { name: 'Retry?', exact: true }).click()
+      await page
+        .getByRole('button', { name: 'Request again', exact: true })
+        .click()
     }
     await expect
       .poll(

@@ -3,7 +3,7 @@
  * stateful fake Horde that finishes each request's images on command.
  */
 import { expect, Page, test } from '@playwright/test'
-import { createTestImage, mockBackend, MODEL } from './helpers'
+import { createTestImage, disableBatching, mockBackend, MODEL } from './helpers'
 
 // A retry would hide duplicate submissions or lost images.
 test.describe.configure({ retries: 0 })
@@ -145,17 +145,17 @@ async function openFullImageFromQueue(page: Page, prompt: string) {
     .toBe(true)
 }
 
-const enableBatching = async (page: Page) => {
+const optOutOfBatching = async (page: Page) => {
   await page.goto('/artbot/settings?panel=generation')
   const toggle = page.getByLabel('Batch image requests', { exact: true })
   // The generation panel loads separately from the Settings shell.
   await toggle.waitFor()
-  await expect(toggle).not.toBeChecked()
-  await toggle.click()
   await expect(toggle).toBeChecked()
+  await toggle.click()
+  await expect(toggle).not.toBeChecked()
   await page.reload()
   await toggle.waitFor()
-  await expect(toggle).toBeChecked()
+  await expect(toggle).not.toBeChecked()
 }
 
 const requestImages = async (page: Page, prompt: string, count: number) => {
@@ -163,6 +163,10 @@ const requestImages = async (page: Page, prompt: string, count: number) => {
   await page.waitForLoadState('networkidle')
   await page.getByPlaceholder('Describe your image').fill(prompt)
   await page.locator('input[max="200"]:not([type="range"])').fill(String(count))
+  if (count === 4)
+    await expect(
+      page.getByText('4 images · 1 Horde request').first()
+    ).toBeVisible()
   if (count === 45)
     await expect(
       page.getByText('45 images · 3 Horde requests (20 + 20 + 5)').first()
@@ -177,14 +181,6 @@ for (const count of [1, 2]) {
     const horde = createHorde()
     await horde.install(page)
     await page.setViewportSize({ width: 1400, height: 900 })
-    if (count > 1) {
-      await page.addInitScript(() => {
-        localStorage.setItem(
-          'appConfig',
-          JSON.stringify({ v: '1', batchImageRequests: true })
-        )
-      })
-    }
 
     // Check the decoder's diagnostic before and after submission, so a
     // changed chunk hash is harmless and a stale marker fails the test.
@@ -241,7 +237,7 @@ test('the calculator quotes 20 + 20 + 5 with only two dry runs and no jobs', asy
   await page.addInitScript(() => {
     localStorage.setItem(
       'appConfig',
-      JSON.stringify({ v: '1', apiKey: 'test-only', batchImageRequests: true })
+      JSON.stringify({ v: '1', apiKey: 'test-only' })
     )
   })
   await page.goto('/artbot/create')
@@ -264,7 +260,6 @@ test('blank or excessive combinations cannot discard a draft or submit partial w
   page
 }) => {
   await mockBackend(page)
-  await enableBatching(page)
   await page.goto('/artbot/create')
   const prompt = page.getByPlaceholder('Describe your image')
   for (const text of ['{|}', '{sun| }', '{a|b}'.repeat(40)]) {
@@ -290,7 +285,7 @@ for (const count of [1, 3]) {
   }) => {
     const horde = createHorde()
     await horde.install(page)
-    if (count > 1) await enableBatching(page)
+    if (count === 1) await disableBatching(page)
     const lockKey = 'ArtBotLibrarySelection:operation'
     await page.route(
       /aihorde\.net\/api\/v2\/generate\/async/,
@@ -382,7 +377,6 @@ test('checking a stalled batch keeps its Horde request and collects the result',
 }) => {
   const horde = createHorde(1)
   await horde.install(page)
-  await enableBatching(page)
   await requestImages(page, 'slow batch', 2)
   await expect.poll(() => horde.submissions.length).toBe(1)
   await expect
@@ -413,7 +407,6 @@ test('requests several images as one batch and saves each image', async ({
   await page.setViewportSize({ width: 1280, height: 4000 })
   const horde = createHorde()
   await horde.install(page)
-  await enableBatching(page)
 
   await requestImages(page, 'five foxes in the snow', 5)
 
@@ -495,6 +488,7 @@ test('a single image resumes its download after reload even if Horde drops the j
   const horde = createHorde()
   await horde.install(page)
   let downloads = 0
+  await disableBatching(page)
   await page.route('https://r2.example.test/**', (route) => {
     downloads++
     return downloads === 1 ? route.abort() : route.fallback()
@@ -525,10 +519,10 @@ test('a reload in the middle of a batch neither resubmits nor loses images', asy
   test.setTimeout(90000)
   const horde = createHorde()
   await horde.install(page)
-  await enableBatching(page)
 
   await requestImages(page, 'a reloaded batch', 4)
   await expect.poll(() => horde.submissions.length).toBe(1)
+  expect(horde.submissions[0].params.n).toBe(4)
   horde.finish('batch-1', 1)
   await expect
     .poll(() => completedIds(page), { timeout: 30000 })
@@ -547,7 +541,6 @@ test('splits more than 20 images into several batches', async ({ page }) => {
   test.setTimeout(120000)
   const horde = createHorde()
   await horde.install(page)
-  await enableBatching(page)
 
   await requestImages(page, 'forty five cats', 45)
 
@@ -570,7 +563,6 @@ test('a tab opened before submission takes over without reloading', async ({
 }) => {
   const horde = createHorde()
   await horde.install(page)
-  await enableBatching(page)
   const other = await context.newPage()
   await horde.install(other)
   await other.goto('/artbot/pending')
@@ -601,7 +593,6 @@ test('two tabs share a batch without submitting it twice', async ({
   test.setTimeout(90000)
   const horde = createHorde()
   await horde.install(page)
-  await enableBatching(page)
 
   await requestImages(page, 'a batch across two tabs', 6)
   await expect.poll(() => horde.submissions.length).toBe(1)
@@ -630,7 +621,6 @@ test('a second tab can cancel a slow submission after the stale-claim timeout', 
 }) => {
   const horde = createHorde()
   await horde.install(page)
-  await enableBatching(page)
   let release!: () => void
   const responseGate = new Promise<void>((resolve) => {
     release = resolve
@@ -675,7 +665,6 @@ test('cancelling a batch keeps the images that already finished', async ({
   test.setTimeout(90000)
   const horde = createHorde()
   await horde.install(page)
-  await enableBatching(page)
 
   await requestImages(page, 'a cancelled batch', 4)
   await expect.poll(() => horde.submissions.length).toBe(1)
@@ -720,7 +709,6 @@ test('the open Create panel tracks cancellation through the final image download
 }) => {
   const horde = createHorde()
   await horde.install(page)
-  await enableBatching(page)
   await requestImages(page, 'panel cancellation', 2)
   await expect.poll(() => horde.submissions.length).toBe(1)
   await expect(
@@ -767,7 +755,6 @@ test('deleting one image of a batch keeps the others', async ({ page }) => {
   test.setTimeout(90000)
   const horde = createHorde()
   await horde.install(page)
-  await enableBatching(page)
 
   await requestImages(page, 'three owls', 3)
   await expect.poll(() => horde.submissions.length).toBe(1)
@@ -796,6 +783,7 @@ test('with batching off, several images are still separate requests', async ({
   const horde = createHorde()
   await horde.install(page)
 
+  await optOutOfBatching(page)
   await requestImages(page, 'three separate cats', 3)
 
   await expect
