@@ -25,7 +25,6 @@ import { deletePendingJobFromDb, getPendingJobById } from 'app/_utils/db'
 import { JobStatus } from '_types'
 
 jest.mock('app/_utils/db', () => ({
-  failStaleRequestedJobs: jest.fn(),
   deletePendingJobFromDb: jest.fn(),
   getPendingJobById: jest.fn(),
   updatePendingJobInDexie: jest.fn()

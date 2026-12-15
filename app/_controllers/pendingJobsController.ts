@@ -9,12 +9,12 @@ import {
   getActivePendingJobs,
   initLoadPendingJobsFromDb,
   reconcilePendingJobs,
+  recoverPendingSubmissions,
   watchPendingCommits,
   getAllPendingJobs,
   pendingJobsRevision,
   refreshPendingJobFromDb
 } from './pendingJobsCache'
-import { failStaleRequestedJobs } from 'app/_utils/db'
 import AppSettings from 'app/_data-models/AppSettings'
 let primary = false
 let refreshOnFocus = false
@@ -74,7 +74,7 @@ export const fetchPendingImageJobs = async () => {
   if (Date.now() - lastRecovery > 10000 && isAppActive()) {
     lastRecovery = Date.now()
     try {
-      await failStaleRequestedJobs(isSubmittingJob)
+      await recoverPendingSubmissions(isSubmittingJob)
       // Another tab may already have committed a recovered Horde ID.
       for (const job of getAllPendingJobs(JobStatus.Requested))
         await refreshPendingJobFromDb(job.id, job.jobId)
