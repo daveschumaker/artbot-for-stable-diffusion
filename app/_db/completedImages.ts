@@ -1,7 +1,31 @@
 import Dexie from 'dexie'
+import { JobStatus } from '_types'
 import { db } from './dexie'
 import { galleryPreviews } from './galleryIndex'
 import { thumbnailState } from './galleryThumbnails'
+
+// Pending displays a thumbnail. Opening or copying the card reads the
+// original image and its generation settings from the gallery by jobId.
+export function completedCard(saved: Record<string, any>) {
+  return {
+    jobId: saved.jobId,
+    hordeRequestId: saved.hordeRequestId ?? saved.jobId,
+    parentJobId: saved.parentJobId,
+    thumbnail: saved.thumbnail,
+    timestamp: saved.timestamp,
+    prompt: saved.prompt,
+    models: saved.models,
+    steps: saved.steps,
+    sampler: saved.sampler,
+    width: saved.width,
+    height: saved.height,
+    favorited: saved.favorited,
+    upscaled: saved.upscaled,
+    shareImagesExternally: saved.shareImagesExternally,
+    userRating: saved.userRating,
+    jobStatus: JobStatus.Done
+  }
+}
 
 // Only a committed generation can seed the gallery. Keep rollback and failed
 // batch-card writes from exposing an image that was never saved.

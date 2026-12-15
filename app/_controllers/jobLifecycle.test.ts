@@ -592,6 +592,30 @@ describe('image job lifecycle', () => {
       })
     })
 
+    it('skips unchanged progress and writes only when the queue position changes', async () => {
+      await submitJob()
+      await poll()
+      const revision = app.cache.pendingJobsRevision()
+      const update = jest.spyOn(app.dexie.pending, 'update')
+      try {
+        await poll()
+        expect(update).not.toHaveBeenCalled()
+        expect(app.cache.pendingJobsRevision()).toBe(revision)
+        horde.checkResponse = response(200, {
+          waiting: 1,
+          processing: 0,
+          wait_time: 30,
+          queue_position: 1,
+          is_possible: true
+        })
+        await poll()
+        expect(update).toHaveBeenCalledTimes(1)
+        expect(app.cache.getPendingJob('horde-1').queue_position).toBe(1)
+      } finally {
+        update.mockRestore()
+      }
+    })
+
     it('tracks queue position while waiting', async () => {
       await submitJob()
       horde.checkResponse = response(200, {
@@ -678,6 +702,102 @@ describe('image job lifecycle', () => {
         hordeImageId: 'horde-image-id',
         worker_name: 'worker-name'
       })
+      const card = await app.pending.getPendingJobDetails('horde-1')
+      expect(card).toMatchObject({
+        jobStatus: JobStatus.Done,
+        thumbnail: 'THUMBNAIL',
+        hordeRequestId: 'horde-1'
+      })
+      expect(app.cache.getPendingJob('horde-1')).toEqual(card)
+      expect(card).not.toHaveProperty('base64String')
+      expect(card).not.toHaveProperty('source_image')
+      expect(card).not.toHaveProperty('generations')
+      expect(await app.database._getImageDetails('horde-1')).not.toHaveProperty(
+        'generations'
+      )
+    })
+
+    it('rolls back the gallery and companion when the queue card cannot be saved', async () => {
+      await submitJob()
+      horde.finishJob()
+      horde.statusResponse = response(200, {
+        kudos: 20,
+        generations: [generation({ id: 'one' }), generation({ id: 'two' })]
+      })
+      const write = jest
+        .spyOn(app.dexie.pending, 'put')
+        .mockRejectedValueOnce(
+          new DOMException('Storage full', 'QuotaExceededError')
+        )
+      try {
+        expect(await poll()).toEqual({ success: false })
+      } finally {
+        write.mockRestore()
+      }
+      expect(await app.dexie.completed.count()).toBe(0)
+      expect(await app.dexie.images.count()).toBe(0)
+      expect(app.appStore.appInfoStore.state.newImageReady).toBe('')
+      expect(app.appStore.appInfoStore.state.storageQuotaLimit).toBe(true)
+      expect(app.cache.getPendingJob('horde-1').jobStatus).toBe(
+        JobStatus.Queued
+      )
+      app.appStore.setStorageQuotaLimit(false)
+      await poll()
+      expect(await app.dexie.completed.count()).toBe(2)
+      expect(await app.dexie.images.count()).toBe(1)
+      expect(horde.submissions).toHaveLength(1)
+    })
+
+    it.each(['removed', 'replaced'])(
+      'ignores a download after the job is %s',
+      async (action) => {
+        const job = await submitJob()
+        horde.finishJob()
+        const finished = horde.statusResponse
+        let release!: () => void
+        horde.statusResponse = new Promise((resolve) => {
+          release = () => resolve(finished)
+        })
+        const pending = poll()
+        try {
+          await waitFor(() =>
+            expect(
+              horde.fetch.mock.calls.some(([url]) =>
+                url.includes('/status/horde-1')
+              )
+            ).toBe(true)
+          )
+          if (action === 'removed') await app.dexie.pending.delete(job.id)
+          else await app.dexie.pending.update(job.id, { jobId: 'replacement' })
+        } finally {
+          release()
+          await pending
+        }
+        expect(await app.dexie.completed.count()).toBe(0)
+        expect(app.appStore.appInfoStore.state.newImageReady).toBe('')
+        expect(app.cache.getPendingJob(job.jobId)).toBeUndefined()
+        const row = await app.dexie.pending.get(job.id)
+        if (action === 'removed') expect(row).toBeUndefined()
+        else expect(row.jobId).toBe('replacement')
+      }
+    )
+
+    it('keeps a usable second image under the request id if the first download fails', async () => {
+      await submitJob()
+      horde.finishJob()
+      horde.statusResponse = response(200, {
+        kudos: 20,
+        generations: [generation({ id: 'one' }), generation({ id: 'two' })]
+      })
+      require('app/_utils/imageUtils').isBase64UrlImage.mockResolvedValueOnce(
+        false
+      )
+      await poll()
+      expect(await app.database._getImageDetails('horde-1')).toMatchObject({
+        hordeImageId: 'two',
+        base64String: 'STAMPED'
+      })
+      expect(await app.dexie.images.count()).toBe(0)
       expect(app.cache.getPendingJob('horde-1').jobStatus).toBe(JobStatus.Done)
     })
 
@@ -716,13 +836,53 @@ describe('image job lifecycle', () => {
       horde.finishJob()
       const job = app.cache.getPendingJob('horde-1')
 
-      await app.imageCache.checkCurrentJob({ ...job })
-      await app.imageCache.checkCurrentJob({ ...job })
+      const results = await Promise.all([
+        app.imageCache.checkCurrentJob({ ...job }),
+        app.imageCache.checkCurrentJob({ ...job })
+      ])
 
+      expect(results.filter((result) => result.newImage)).toHaveLength(1)
       expect(await app.database.imageCount()).toBe(1)
     })
 
-    // Real batching will depend on this changing: only two images survive.
+    it.each([200, 404])(
+      'keeps a finished card after an older poll returns HTTP %s',
+      async (status) => {
+        const job = await submitJob()
+        horde.finishJob()
+        await poll()
+        const card = await app.dexie.pending.get(job.id)
+        horde.checkResponse = response(status, { processing: 1, wait_time: 5 })
+        await app.imageCache.checkCurrentJob(job)
+        expect(await app.dexie.pending.get(job.id)).toEqual(card)
+        expect(app.cache.getPendingJob(job.jobId)).toEqual(card)
+      }
+    )
+
+    it('repairs a missing card from an earlier gallery save without replacing the image', async () => {
+      await submitJob()
+      await app.database.addCompletedJobToDexie({
+        jobId: 'horde-1',
+        jobStatus: JobStatus.Done,
+        thumbnail: 'OLD PREVIEW',
+        base64String: 'ORIGINAL',
+        favorited: true
+      })
+      horde.finishJob()
+      expect(await poll()).toEqual({ newImage: false })
+      expect(await app.database.imageCount()).toBe(1)
+      expect(await app.database._getImageDetails('horde-1')).toMatchObject({
+        base64String: 'ORIGINAL'
+      })
+      expect(app.cache.getPendingJob('horde-1')).toMatchObject({
+        thumbnail: 'OLD PREVIEW',
+        favorited: true,
+        jobStatus: JobStatus.Done
+      })
+      expect(app.appStore.appInfoStore.state.newImageReady).toBe('')
+    })
+
+    // Legacy SDXL comparisons return a primary image and one companion.
     it('keeps only the first two images a job returns', async () => {
       await submitJob()
       horde.finishJob()
@@ -742,6 +902,7 @@ describe('image job lifecycle', () => {
         'one',
         'two'
       ])
+      expect(saved[0].sdxlCompanionJob).toBe(saved[1].jobId)
       await waitFor(async () => {
         const extras = await app.database.getJobImagesFromDexie('horde-1')
         expect(extras.map((image: any) => image.type)).toEqual(['ab-test'])

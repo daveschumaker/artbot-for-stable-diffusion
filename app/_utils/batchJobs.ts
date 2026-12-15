@@ -187,7 +187,12 @@ const withBatchLock = async <T>(
   }
 }
 
-export const checkBatchJob = async (snapshot: PendingBatch) => {
+export const checkBatchJob = async (
+  snapshot: Pick<
+    PendingBatch,
+    'id' | 'jobId' | 'batchSize' | 'batchCancelStatus' | 'batchCancelRequested'
+  >
+) => {
   if (!snapshot?.jobId || !isBatchRequest(snapshot)) return
   const check =
     snapshot.batchCancelStatus || snapshot.batchCancelRequested
