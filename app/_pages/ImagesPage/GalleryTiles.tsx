@@ -81,8 +81,7 @@ function TileGroup({
 interface GalleryTilesProps {
   images: GalleryPreview[]
   grid: boolean
-  selecting: boolean
-  selection: number[]
+  selection: ReadonlySet<number> | null
   onImageClick: (
     event: MouseEvent<HTMLElement>,
     id: number,
@@ -134,7 +133,6 @@ function firstViewport(
 function GalleryTiles({
   images,
   grid,
-  selecting,
   selection,
   onImageClick
 }: GalleryTilesProps) {
@@ -161,13 +159,14 @@ function GalleryTiles({
 
   // The viewer, selection and pagination always use the entire page. Only
   // shorten the first render, never a filter change or a refreshed page.
+  const selecting = selection !== null
   const visible =
     initial?.images === images && initial.grid === grid && !selecting
       ? images.slice(0, initial.count)
       : images
   const showTooltips = !isMobile()
   const tiles = visible.map((image, index) => {
-    const selected = selecting && selection.includes(image.id)
+    const selected = selection?.has(image.id)
     // Reuse the stateless tile and link by position. Key the preview itself
     // by job so a newly assigned link never shows the old job's pixels.
     return (

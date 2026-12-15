@@ -162,10 +162,7 @@ export default function useGalleryPage(
     navigate,
     page,
     loading: page?.query !== query,
-    changingFilter:
-      page &&
-      (page.query.filterType !== query.filterType ||
-        page.query.model !== query.model),
+    requested: query,
     displayed: page?.query ?? query
   }
 }
