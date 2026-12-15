@@ -1,4 +1,10 @@
 import type { MySubClassedDexie } from './dexie'
+import {
+  readThumbnails,
+  saveThumbnails,
+  thumbnailState,
+  thumbnailVersion
+} from './galleryThumbnails'
 
 export type GallerySource = {
   id: number
@@ -39,6 +45,9 @@ const maxChars = 4 * 1024 * 1024
 
 export class GalleryPreviews {
   private tiles = new Map<number, GalleryPreview>()
+  // Filter scans may touch thousands of rows. Persist only tiles actually
+  // displayed, using the version captured before the original was read.
+  private pending = new WeakMap<GalleryPreview, string>()
   private chars = 0
   revision = 0
 
@@ -71,10 +80,19 @@ export class GalleryPreviews {
     this.chars = 0
   }
 
-  remember(row: GallerySource, revision = this.revision) {
+  remember(
+    row: GallerySource,
+    revision = this.revision,
+    state?: ReturnType<typeof thumbnailState>
+  ) {
     const item = tile(row)
     // A write can commit while a page or metadata scan is reading old rows.
     if (revision !== this.revision || !row.thumbnail || !item.jobId) return item
+    if (state) this.pending.set(item, thumbnailVersion(state, item.id))
+    return this.keep(item)
+  }
+
+  private keep(item: GalleryPreview) {
     const size = this.size(item)
     if (!Number.isFinite(size) || size > maxChars) return item
     this.remove(item.id)
@@ -84,6 +102,15 @@ export class GalleryPreviews {
     this.tiles.set(item.id, item)
     this.chars += size
     return item
+  }
+
+  persist(library: MySubClassedDexie, images: GalleryPreview[]) {
+    const pending = images.flatMap((tile) => {
+      const version = this.pending.get(tile)
+      this.pending.delete(tile)
+      return version ? [{ tile, version }] : []
+    })
+    if (pending.length) void saveThumbnails(library, pending)
   }
 
   async read(library: MySubClassedDexie, ids: number[]) {
@@ -100,12 +127,22 @@ export class GalleryPreviews {
       this.tiles.set(id, item)
       page.set(id, item)
     }
-    if (missing.length) {
-      const rows = await library.completed.bulkGet(missing)
-      for (const row of rows) {
-        if (row) page.set(row.id, this.remember(row, revision))
+    if (missing.length && thumbnailState(library)) {
+      const saved = await readThumbnails(library, missing)
+      if (revision === this.revision) {
+        for (const item of saved) page.set(item.id, this.keep(item))
       }
     }
-    return ids.flatMap((id) => page.get(id) ?? [])
+    const originals = missing.filter((id) => !page.has(id))
+    if (originals.length) {
+      const state = thumbnailState(library, true)
+      const rows = await library.completed.bulkGet(originals)
+      for (const row of rows) {
+        if (row) page.set(row.id, this.remember(row, revision, state))
+      }
+    }
+    const images = ids.flatMap((id) => page.get(id) ?? [])
+    this.persist(library, images)
+    return images
   }
 }

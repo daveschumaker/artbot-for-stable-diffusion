@@ -9,6 +9,7 @@ import {
 } from 'app/_store/appStore'
 import { JobStatus } from '_types'
 import { filteredGalleryPage, galleryPreviews } from 'app/_db/galleryIndex'
+import { thumbnailState } from 'app/_db/galleryThumbnails'
 import {
   deletePendingJobs,
   setPendingJob,
@@ -653,9 +654,20 @@ async function putCompletedImage(image: Record<string, any>) {
   const library = db
   const id = await library.completed.put(image)
   if (!image.thumbnail || !image.jobId) return
-  Dexie.currentTransaction?.on('complete', () => {
+  const state = thumbnailState(library, true)
+  // A nested Dexie transaction can complete while its parent can still
+  // roll back and make this auto-incremented ID available for reuse.
+  let transaction = Dexie.currentTransaction
+  while (transaction?.parent) transaction = transaction.parent
+  transaction?.on('complete', () => {
     if (db === library && library.isOpen()) {
-      galleryPreviews().remember({ ...image, id, jobId: image.jobId })
+      const previews = galleryPreviews()
+      const tile = previews.remember(
+        { ...image, id, jobId: image.jobId },
+        previews.revision,
+        state
+      )
+      previews.persist(library, [tile])
     }
   })
 }

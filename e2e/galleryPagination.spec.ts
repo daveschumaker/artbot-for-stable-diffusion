@@ -100,11 +100,14 @@ test('pagination visits every image once and preserves a partial last page on re
   ).toBe(175)
 })
 
-// A cold index scan also supplies the previews. Reload to keep only the
-// saved filter metadata and the 50 previews from the first unfiltered page.
+// Simulate losing the thumbnail cache while retaining filter metadata.
+// These races need a real source read to delay or count after the reload.
 async function loadWithSavedIndex(page: Page) {
   await filter(page, 'Show favorited')
   await expectRows(page, newest.filter((row) => row.favorited).slice(0, 50))
+  await page.evaluate(() =>
+    localStorage.removeItem('ArtBotGalleryThumbnails:v1')
+  )
   await page.goto('/artbot/images')
   await expectRows(page, newest.slice(0, 50))
 }
@@ -235,7 +238,7 @@ test('both layouts reuse tile links and replace only changed previews', async ({
   }
 })
 
-test('cold gallery visits read one page and reuse it after hydration', async ({
+test('gallery reloads read only thumbnails and repair individual misses', async ({
   page
 }) => {
   const favorites = newest.filter((row) => row.favorited)
@@ -243,13 +246,21 @@ test('cold gallery visits read one page and reuse it after hydration', async ({
   await expectRows(page, favorites.slice(0, 50))
   // Count reads from the application DB before the gallery mounts.
   await page.addInitScript(() => {
-    const reads = { rows: 0, scans: 0, counts: 0, snapshots: 0 }
+    const reads = { rows: 0, scans: 0, counts: 0, snapshots: 0, thumbnails: 0 }
     ;(window as any).galleryReads = reads
     for (const proto of [IDBObjectStore.prototype, IDBIndex.prototype]) {
-      for (const name of ['get', 'getAll', 'openCursor', 'count']) {
+      for (const name of [
+        'get',
+        'getAll',
+        'getAllRecords',
+        'openCursor',
+        'count'
+      ]) {
         const original = (proto as any)[name]
+        if (!original) continue
         ;(proto as any)[name] = function (...args: unknown[]) {
           const store = (this.objectStore ?? this).name
+          if (store === 'tiles' && name === 'get') reads.thumbnails++
           if (store === 'snapshots' && name === 'get') reads.snapshots++
           if (store === 'completed') {
             if (name === 'get') reads.rows++
@@ -265,18 +276,23 @@ test('cold gallery visits read one page and reuse it after hydration', async ({
   await expectRows(page, favorites.slice(0, 50))
   const reads = () => page.evaluate(() => (window as any).galleryReads)
   expect(await reads()).toEqual({
-    rows: 50,
+    rows: 0,
     scans: 0,
     counts: 1,
+    thumbnails: 50,
     snapshots: 1
   })
 
   await page.goto('/artbot/images')
   await expectRows(page, newest.slice(0, 50))
   const before = await reads()
-  // A fresh unfiltered page is one bounded timestamp-index getAll (or a
-  // single cursor on older browsers), with no follow-up per-image gets.
-  expect(before).toEqual({ rows: 0, scans: 1, counts: 1, snapshots: 0 })
+  expect(before).toEqual({
+    rows: 0,
+    scans: 0,
+    counts: 1,
+    snapshots: 0,
+    thumbnails: 50
+  })
   await page.getByTitle('Filter images', { exact: true }).click()
   await expect.poll(async () => (await reads()).snapshots).toBe(1)
   expect(await reads()).toEqual({ ...before, snapshots: 1 })
@@ -285,9 +301,26 @@ test('cold gallery visits read one page and reuse it after hydration', async ({
   expect(await reads()).toEqual({
     ...before,
     // 17 of the 50 favorites already appear on the unfiltered page.
-    rows: before.rows + 33,
+    thumbnails: before.thumbnails + 33,
     snapshots: 1
   })
+
+  // Edit the source away from the gallery, so no mounted reader can
+  // refresh its cached copy before this direct visit.
+  await page.goto('/artbot/create')
+  await page.getByRole('button', { name: 'Filter image queue' }).waitFor()
+  await page.evaluate(async (id) => {
+    await (window as any)._artbotDb.completed.update(id, {
+      prompt: 'revised prompt'
+    })
+  }, newest[0].id)
+  await page.goto('/artbot/images')
+  await expectRows(page, newest.slice(0, 50))
+  await expect(page.locator('[data-gallery-index="0"] img')).toHaveAttribute(
+    'alt',
+    'revised prompt'
+  )
+  expect(await reads()).toEqual({ ...before, rows: 1 })
 })
 
 test('a filtered gallery follows additions, favorites and deletions in another tab', async ({
