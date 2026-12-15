@@ -294,14 +294,16 @@ async function lane(name, target) {
       const prompt = 'a cat wearing sunglasses, regression comparison'
       const page = await context.newPage()
       await ready(page, 'create', appPath)
-      if (batching) {
-        await page.evaluate(() => {
+      // Compare the legacy one-request-per-image workflow unless the caller
+      // explicitly asks for a batched run. Leave the control profile alone.
+      if (name === 'candidate') {
+        await page.evaluate((batchImageRequests) => {
           const config = JSON.parse(localStorage.getItem('appConfig') || '{}')
           localStorage.setItem(
             'appConfig',
-            JSON.stringify({ ...config, batchImageRequests: true })
+            JSON.stringify({ ...config, batchImageRequests })
           )
-        })
+        }, batching)
         await page.reload()
         await ready(page, 'create', appPath)
       }
