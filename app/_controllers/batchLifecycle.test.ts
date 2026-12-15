@@ -571,10 +571,18 @@ describe('batched image requests', () => {
       }
     })
 
-    it.each(['cancel', 'retry', 'removed', 'superseded'])(
-      'preserves accepted work after a slow POST (%s)',
-      async (action) => {
-        await queue({ numImages: 3 })
+    it.each([
+      ['cancel', true],
+      ['retry', true],
+      ['removed', true],
+      ['superseded', true],
+      ['removed', false],
+      ['superseded', false]
+    ] as const)(
+      'preserves accepted work after a slow POST (%s, batching=%s)',
+      async (action, batching) => {
+        app.AppSettings.set('batchImageRequests', batching)
+        await queue({ numImages: batching ? 3 : 1 })
         const fetch = horde.fetch.getMockImplementation()!
         let release!: () => void
         const gate = new Promise<void>((resolve) => {
@@ -626,10 +634,16 @@ describe('batched image requests', () => {
         expect(horde.submissions).toHaveLength(1)
       }
     )
-    it.each([429, 403])(
-      'ignores a delayed %s after a replacement claims the row',
-      async (status) => {
-        await queue({ numImages: 3 })
+    it.each([
+      [429, true],
+      [403, true],
+      [429, false],
+      [403, false]
+    ] as const)(
+      'ignores a delayed %s after a replacement claims the row (batching=%s)',
+      async (status, batching) => {
+        app.AppSettings.set('batchImageRequests', batching)
+        await queue({ numImages: batching ? 3 : 1 })
         const waiting = allCached()[0]
         let release!: () => void
         horde.fetch.mockImplementationOnce(
@@ -653,6 +667,10 @@ describe('batched image requests', () => {
         release()
         await sending
         expect(await app.dexie.pending.get(waiting.id)).toMatchObject({
+          requestedAt: current.requestedAt + 1,
+          jobStatus: JobStatus.Requested
+        })
+        expect(app.cache.getPendingJob(waiting.jobId)).toMatchObject({
           requestedAt: current.requestedAt + 1,
           jobStatus: JobStatus.Requested
         })
@@ -682,10 +700,17 @@ describe('batched image requests', () => {
       expect(app.cache.getPendingJob('horde-1')).toBeUndefined()
     })
 
-    it.each([false, true])(
-      'recovers the accepted ID after a failed acknowledgement write (reload=%s)',
-      async (reload) => {
-        await queue({ numImages: 3 })
+    it.each([
+      [false, true],
+      [true, true],
+      [false, false],
+      [true, false]
+    ])(
+      'recovers the accepted ID after a failed acknowledgement write (reload=%s, batching=%s)',
+      async (reload, batching) => {
+        app.AppSettings.set('batchImageRequests', batching)
+        const count = batching ? 3 : 1
+        await queue({ numImages: count })
         const put = app.dexie.pending.put.bind(app.dexie.pending)
         const write = jest
           .spyOn(app.dexie.pending, 'put')
@@ -708,12 +733,12 @@ describe('batched image requests', () => {
           await app.controller.recoverClaims()
         }
         await submitAll()
-        expect(app.cache.getPendingJob('horde-1').jobStatus).toBe(
-          JobStatus.Queued
-        )
+        const recovered = app.cache.getPendingJob('horde-1')
+        expect(recovered.jobStatus).toBe(JobStatus.Queued)
+        expect(recovered.batchSize).toBe(batching ? 3 : undefined)
         horde.finishAll('horde-1')
         await poll()
-        expect(await savedImages()).toHaveLength(3)
+        expect(await savedImages()).toHaveLength(count)
         expect(horde.submissions).toHaveLength(1)
       }
     )
@@ -1763,17 +1788,32 @@ describe('batched image requests', () => {
       async (enabled) => {
         app.AppSettings.set('batchImageRequests', enabled)
         await queue({ numImages: 1 })
-        for (let i = 0; i < 8; i++) {
+        let elapsed = 0
+        jest.spyOn(performance, 'now').mockImplementation(() => elapsed)
+        for (const delay of [
+          3000, 6000, 12000, 24000, 48000, 60000, 60000, 60000
+        ]) {
           horde.fetch.mockResolvedValueOnce(response(429, {}))
+          const before = horde.fetch.mock.calls.length
           await app.controller.createImageJobs()
-          const calls = horde.fetch.mock.calls.length
-          await app.controller.createImageJobs()
-          expect(horde.fetch).toHaveBeenCalledTimes(calls)
-          expect(allCached()[0].jobStatus).toBe(JobStatus.Waiting)
+          expect(horde.fetch).toHaveBeenCalledTimes(before + 1)
+          elapsed += delay - 1
           advance(61000)
+          await app.controller.createImageJobs()
+          expect(horde.fetch).toHaveBeenCalledTimes(before + 1)
+          expect(allCached()[0].jobStatus).toBe(JobStatus.Waiting)
+          elapsed++
         }
         await submitAll()
         expect(horde.submissions).toHaveLength(1)
+
+        // A successful POST resets the next backoff to three seconds.
+        await queue({ numImages: 1 })
+        horde.fetch.mockResolvedValueOnce(response(429, {}))
+        await app.controller.createImageJobs()
+        elapsed += 3000
+        await submitAll()
+        expect(horde.submissions).toHaveLength(2)
       }
     )
 

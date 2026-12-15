@@ -14,8 +14,7 @@ import {
   setPendingJob,
   updatePendingJobV2,
   updatePendingJobProperties,
-  updatePendingJobId,
-  failWaitingSiblingsInCache
+  updatePendingJobId
 } from './pendingJobsCache'
 import { JobStatus } from '_types'
 
@@ -192,12 +191,5 @@ describe('Pending Jobs Tests', () => {
     updatePendingJobId('123', '456')
     expect(getPendingJob('123')).toBeUndefined()
     expect(getPendingJob('456')).toEqual({ ...mockJob, jobId: '456' })
-  })
-
-  it('fails only waiting siblings', () => {
-    setPendingJob({ ...mockJob, parentJobId: 'submission' })
-    failWaitingSiblingsInCache('submission', 'Error occurred')
-    expect(getPendingJob('123')?.jobStatus).toBe(JobStatus.Error)
-    expect(getPendingJob('123')?.errorMessage).toBe('Error occurred')
   })
 })

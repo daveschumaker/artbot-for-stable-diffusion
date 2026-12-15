@@ -7,8 +7,7 @@ import {
   deleteInvalidPendingJobs,
   deletePendingJobFromDb,
   getPendingJobDetails,
-  pendingCount,
-  updateAllPendingJobs
+  pendingCount
 } from './pendingJobs'
 
 const jobIds = (rows: Array<{ jobId: string }> = []) =>
@@ -93,19 +92,5 @@ describe('pending jobs', () => {
     await seedPending([JobStatus.Waiting, JobStatus.Waiting])
     await deletePendingJobFromDb('job-0')
     expect(jobIds(await allPendingJobs())).toEqual(['job-1'])
-  })
-
-  it('applies a parent update only to waiting siblings', async () => {
-    await db.pending.bulkAdd([
-      { jobId: 'w', parentJobId: 'p', jobStatus: JobStatus.Waiting },
-      { jobId: 'q', parentJobId: 'p', jobStatus: JobStatus.Queued },
-      { jobId: 'x', parentJobId: 'other', jobStatus: JobStatus.Waiting }
-    ])
-
-    await updateAllPendingJobs('p', { errorMessage: 'nope' })
-
-    expect((await getPendingJobDetails('w')).errorMessage).toBe('nope')
-    expect((await getPendingJobDetails('q')).errorMessage).toBeUndefined()
-    expect((await getPendingJobDetails('x')).errorMessage).toBeUndefined()
   })
 })
