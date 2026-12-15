@@ -53,8 +53,11 @@ Service workers remain enabled. This baseline has no installed service worker.
 
 It checks:
 
-- Two application open/close/reopen cycles, original image rendering, all native
+- Two application open/close/reopen cycles, original image rendering, persistent
   IndexedDB schemas and record hashes, plus persistent localStorage settings.
+  Audits include the disposable `ArtBotGalleryCache` and `ArtBotGalleryThumbnails`
+  databases. The comparison checks their store names and the 512-tile limit
+  separately, allowing the cache contents and their localStorage journals to change.
 - All 43 original image records, including source, mask, canvas and encoded image
   data, remain byte-identical. Native Blob and binary bytes are hashed as well.
 - Only the two old `done` pending rows disappear during startup cleanup; the six
@@ -90,8 +93,19 @@ outage, browser restart, primary tab closed) rather than half-released. See
 [batched image requests](batching.md).
 
 If the baseline pins an older installed Chromium, set `ARTBOT_PROFILE_CHROMIUM`
-to that executable for both compare and rollback. The runners verify its hash
-and version against the manifest before opening the disposable profile.
+to that executable for compare, gallery, rollback, profile:inspect and profile:run.
+These runners verify its hash and version against the manifest before opening
+the disposable profile.
+
+For the [1,721-image iPhone import](pwa-regression.md), run these checks
+against a local production build. Each command uses a fresh copy. The first
+checks every page across all three gallery filters. The second reopens the
+library twice and tests recovery of one ten-image request.
+
+```sh
+node scripts/upgrade-comparison/gallery.mjs --baseline iphone-import-1721 --lane candidate --candidate http://127.0.0.1:3298
+node scripts/upgrade-comparison/compare.mjs --baseline iphone-import-1721 --expected-images 1721 --lane candidate --candidate http://127.0.0.1:3298 --batching
+```
 
 For rollback after batching was enabled, build the control at `1bd51aae`
 with `git apply /path/to/candidate/scripts/upgrade-comparison/pending-reader.patch`

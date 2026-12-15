@@ -122,7 +122,9 @@ async function capture() {
     )
     await page.screenshot({ path: path.join(directory, 'capture-start.png') })
     console.log(
-      `Initialized databases: ${databases.map((db) => `${db.name} (native version ${db.version})`).join(', ')}`
+      `Initialized databases: ${databases
+        .map((db) => `${db.name} (native version ${db.version})`)
+        .join(', ')}`
     )
     console.log(
       `CAPTURE: real production, ${ORIGIN}/artbot\nBrowser: ${identity.version}\nProfile: ${directory}\nPopulate this dedicated browser, then run: npm run profile:seal -- ${name}\nClosing the browser or pressing Ctrl+C also saves the baseline.`
@@ -155,7 +157,8 @@ async function replay(inspect) {
       throw new Error(`Local server returned HTTP ${response.status}`)
     await response.body?.cancel()
   }
-  const run = await cloneBaseline(root, name)
+  const executablePath = process.env.ARTBOT_PROFILE_CHROMIUM
+  const run = await cloneBaseline(root, name, executablePath)
   const network = await startReplayNetwork({
     certDir: path.join(root, 'tls'),
     target: inspect ? undefined : values.target,
@@ -176,6 +179,7 @@ async function replay(inspect) {
   let context
   try {
     context = await chromium.launchPersistentContext(run.profile, {
+      executablePath,
       channel: 'chromium',
       headless: inspect || values.headless,
       ...network.launchOptions
@@ -192,7 +196,11 @@ async function replay(inspect) {
     } else {
       await page.goto(`${ORIGIN}/artbot`, { waitUntil: 'domcontentloaded' })
       console.log(
-        `REPLAY: ${ORIGIN} -> ${values.target}\nRun: ${run.directory}\n${values['live-horde'] ? 'Live Horde API and R2 image downloads enabled; other external browser traffic is blocked.' : 'External browser network is blocked.'} Service workers remain enabled.\nClose the browser or press Ctrl+C to finish; the baseline stays unchanged.`
+        `REPLAY: ${ORIGIN} -> ${values.target}\nRun: ${run.directory}\n${
+          values['live-horde']
+            ? 'Live Horde API and R2 image downloads enabled; other external browser traffic is blocked.'
+            : 'External browser network is blocked.'
+        } Service workers remain enabled.\nClose the browser or press Ctrl+C to finish; the baseline stays unchanged.`
       )
       await waitForClose(context, run.directory)
     }
@@ -224,14 +232,17 @@ async function main() {
     return
   }
   if (command === 'list') {
-    const entries = await readdir(path.join(root, 'baselines')).catch((e) => {
+    const entries = await readdir(path.join(root, 'baselines'), {
+      withFileTypes: true
+    }).catch((e) => {
       if (e.code === 'ENOENT') return []
       throw e
     })
     for (const entry of entries) {
+      if (!entry.isDirectory()) continue
       const manifest = JSON.parse(
         await readFile(
-          path.join(root, 'baselines', entry, 'manifest.json'),
+          path.join(root, 'baselines', entry.name, 'manifest.json'),
           'utf8'
         )
       )
