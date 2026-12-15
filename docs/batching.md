@@ -91,6 +91,27 @@ A restart followed by a 404 can therefore count exactly how many images remain.
 The card holds the thumbnail and display metadata. Previewing or
 copying the finished image loads the full gallery record by generation ID.
 
+## Image counter
+
+Each new generation saves a small `pendingImageCount` receipt in the library's
+indexed settings store in the same transaction as the gallery image and Done
+card. A failed save rolls back all three writes. Downloads, previews and
+repairing cards for existing images do not increase the total. Cancelling a
+batch counts the images that were actually saved.
+
+ArtBot delivers the generation ID to its telemetry route after commit and on
+startup. Failed deliveries back off up to one minute and resume on reconnect.
+The server sends the status service an `image_saved` event keyed by the SHA-256
+digest of the generation ID. The service must record each key and increment
+the count atomically, so repeated deliveries from a reload or another tab
+have the same effect as one delivery.
+
+Deploy support for keyed events on the status service first. Older browsers
+still send unkeyed increments. If neither `ARTBOT_STATUS_API` nor `STATUS_API`
+is configured, counting is disabled and the browser discards the receipt.
+Clearing the library before delivery can lose outstanding counts. There is
+no historical recount.
+
 ## Lifecycle
 
 `checkCurrentJob` hands batch rows to `app/_utils/batchJobs.ts` for polling

@@ -42,42 +42,28 @@ export const trackEvent = async (obj: any = {}) => {
   // Add artbot_uuid for debugging flow
   obj.data = { ...obj.data, artbot_uuid: AppSettings.get('artbot_uuid') }
   logToConsole({ data: obj, name: 'Telemetry', debugKey: 'DEBUG_TELEMETRY' })
+}
 
-  // if (
-  //   obj.event !== 'IMAGE_RECEIVED_FROM_API' &&
-  //   typeof window !== 'undefined' &&
-  //   window.location.host.indexOf('localhost') >= 0
-  // ) {
-  //   return
-  // }
-
-  // const { event } = obj
-
-  // if (event === 'FEEDBACK_FORM') {
-  //   //@ts-ignore
-  //   if (!obj.input || obj?.input.trim().length < 10) {
-  //     return
-  //   }
-  // }
-
-  // Only track new image counts. Feedback goes through sendFeedback.
-  if (obj.event === 'IMAGE_RECEIVED_FROM_API') {
-    try {
-      await fetch(`${basePath}/api/telemetry`, {
-        method: 'POST',
-        body: JSON.stringify(obj),
-        headers: {
-          'Content-Type': 'application/json'
-        }
-      })
-    } catch (err) {
-      // If nothing happens, it's fine to ignore this.
-    } finally {
-      return {
-        success: true
-      }
-    }
-  }
+// Only the generation ID is needed for safe redelivery. No prompt, account
+// identifier or image content goes to the counter.
+export async function sendImageCount(generationId: string) {
+  // Ignore malformed imported receipts. Never fall back to an unkeyed POST.
+  if (
+    typeof generationId !== 'string' ||
+    !/^[a-zA-Z0-9_-]{1,128}$/.test(generationId)
+  )
+    return
+  const res = await fetch(`${basePath}/api/telemetry`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event: 'IMAGE_RECEIVED_FROM_API', generationId }),
+    keepalive: true,
+    signal: AbortSignal.timeout(12000)
+  })
+  if (!res.ok) throw new Error('Image counter unavailable')
+  const { status } = await res.json()
+  if (status !== 'ok' && status !== 'disabled')
+    throw new Error('Missing image count acknowledgement')
 }
 
 /**

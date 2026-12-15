@@ -3,6 +3,7 @@
  * report the feedback service's failures instead of always answering ok.
  */
 import type { NextApiRequest, NextApiResponse } from 'next'
+import * as counters from './counters'
 import handler from 'pages/api/telemetry'
 
 // Keep a local .env out of the test.
@@ -35,6 +36,34 @@ const call = async (body: Record<string, unknown>) => {
   await handler(req, res as unknown as NextApiResponse)
   return res
 }
+
+describe('POST /api/telemetry image counts', () => {
+  const event = 'IMAGE_RECEIVED_FROM_API'
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
+  it('reports a failed delivery and acknowledges the same generation on retry', async () => {
+    const update = jest
+      .spyOn(counters, 'updateImageCount')
+      .mockResolvedValueOnce('failed')
+      .mockResolvedValueOnce('ok')
+    const request = { event, generationId: 'generation-3' }
+    expect((await call(request)).statusCode).toBe(502)
+    expect((await call(request)).body).toEqual({ status: 'ok' })
+    expect(update.mock.calls).toEqual([['generation-3'], ['generation-3']])
+  })
+
+  it('rejects invalid keys without issuing a legacy increment', async () => {
+    const update = jest
+      .spyOn(counters, 'updateImageCount')
+      .mockResolvedValue('ok')
+    expect((await call({ event, generationId: '' })).statusCode).toBe(400)
+    expect(update).not.toHaveBeenCalled()
+    expect((await call({ event })).statusCode).toBe(200)
+    expect(update).toHaveBeenCalledWith(undefined)
+  })
+})
 
 const feedback = {
   event: 'FEEDBACK_FORM',

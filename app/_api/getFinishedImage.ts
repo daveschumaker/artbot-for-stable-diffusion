@@ -5,7 +5,6 @@ import {
 import { generationRequest, withGenerationDeadline } from './generationRequest'
 import { blobToBase64 } from 'app/_utils/helperUtils'
 import { isValidHttpUrl } from 'app/_utils/validationUtils'
-import { trackEvent } from './telemetry'
 import {
   FinishedImageResponse,
   FinishedImageResponseError,
@@ -39,7 +38,6 @@ export const fetchImageFromUrl = async (imgUrl: string, timeoutMs?: number) => {
       return base64.split(',')[1]
     }, timeoutMs)
     if (!image) return false
-    trackEvent({ event: 'IMAGE_RECEIVED_FROM_API', data: {} })
     return image
   } catch {
     return false
