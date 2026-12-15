@@ -74,7 +74,7 @@ async function acceptClaim(library: string, claim: BatchClaim, jobId: string) {
       return
     }
 
-    const check = await checkImageJob(jobId)
+    const check = await checkImageJob(job)
     if (check.success && library === db.name) {
       await recordInitialQueuePosition(
         job.id,

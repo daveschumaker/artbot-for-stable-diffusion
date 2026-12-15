@@ -11,7 +11,11 @@ import {
   activeBatchSubmissions,
   submissionLockName
 } from 'app/_utils/batchSubmissionOwner'
-import { getImageDetails, putCompletedImage } from './completedImages'
+import {
+  completedCard,
+  getImageDetails,
+  putCompletedImage
+} from './completedImages'
 import { db } from './dexie'
 
 // Single requests also use the claim and recovery path. Only jobs with
@@ -290,25 +294,7 @@ export const saveBatchImageAndCard = (
     }
     const card = await db.pending.where('jobId').equals(image.jobId).first()
     if (card) return card
-    // Keep originals, source data and masks out of the Pending list.
-    const details = {
-      jobId: saved.jobId,
-      hordeRequestId: saved.hordeRequestId,
-      parentJobId: saved.parentJobId,
-      thumbnail: saved.thumbnail,
-      timestamp: saved.timestamp,
-      prompt: saved.prompt,
-      models: saved.models,
-      steps: saved.steps,
-      sampler: saved.sampler,
-      width: saved.width,
-      height: saved.height,
-      favorited: saved.favorited,
-      upscaled: saved.upscaled,
-      shareImagesExternally: saved.shareImagesExternally,
-      userRating: saved.userRating,
-      jobStatus: JobStatus.Done
-    }
+    const details = completedCard(saved)
     const id = await db.pending.add(details)
     return { ...details, id }
   })

@@ -125,6 +125,26 @@ const completedIds = (page: Page) =>
     'return (await db.completed.toArray()).map((row) => row.jobId).sort()'
   ) as Promise<string[]>
 
+async function openFullImageFromQueue(page: Page, prompt: string) {
+  const originals = await db(
+    page,
+    'return (await db.completed.toArray()).map(row => row.base64String)'
+  )
+  const images = page.getByAltText(prompt)
+  await images.first().click()
+  await expect
+    .poll(() =>
+      images.evaluateAll(
+        (nodes, originals) =>
+          nodes.some((img) =>
+            originals.includes((img.getAttribute('src') || '').split(',')[1])
+          ),
+        originals as string[]
+      )
+    )
+    .toBe(true)
+}
+
 const enableBatching = async (page: Page) => {
   await page.goto('/artbot/settings?panel=generation')
   const toggle = page.getByLabel('Batch image requests', { exact: true })
@@ -450,25 +470,7 @@ test('requests several images as one batch and saves each image', async ({
       'return (await db.pending.toArray()).every(row => row.thumbnail?.length > 0)'
     )
   ).toBe(true)
-  const thumbnail = page.getByAltText('five foxes in the snow').first()
-  const originals = await db(
-    page,
-    'return (await db.completed.toArray()).map(row => row.base64String)'
-  )
-  await thumbnail.click()
-  await expect
-    .poll(() =>
-      page
-        .getByAltText('five foxes in the snow')
-        .evaluateAll(
-          (images, originals) =>
-            images.some((img) =>
-              originals.includes((img.getAttribute('src') || '').split(',')[1])
-            ),
-          originals as string[]
-        )
-    )
-    .toBe(true)
+  await openFullImageFromQueue(page, 'five foxes in the snow')
 
   // Each image opens on its own page, with its siblings as related images.
   await page.goto('/artbot/image/batch-1-img-3')
@@ -771,4 +773,21 @@ test('with batching off, several images are still separate requests', async ({
       timeout: 30000
     })
     .toEqual([1, 1, 1])
+
+  horde.finishAll()
+  await expect
+    .poll(() => completedIds(page), { timeout: 30000 })
+    .toEqual(['batch-1', 'batch-2', 'batch-3'])
+  await page.goto('/artbot/pending')
+  await expect(page.getByRole('button', { name: 'View' }).first()).toBeVisible()
+  expect(
+    await db(
+      page,
+      `return (await db.pending.toArray()).every(row =>
+        row.thumbnail && row.hordeRequestId === row.jobId &&
+        !row.base64String && !row.generations && !row.source_image)`
+    )
+  ).toBe(true)
+  await openFullImageFromQueue(page, 'three separate cats')
+  expect(horde.submissions).toHaveLength(3)
 })
