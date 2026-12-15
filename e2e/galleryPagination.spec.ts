@@ -267,7 +267,14 @@ test('gallery reloads read only thumbnails and repair individual misses', async 
   await expectRows(page, favorites.slice(0, 50))
   // Count reads from the application DB before the gallery mounts.
   await page.addInitScript(() => {
-    const reads = { rows: 0, scans: 0, counts: 0, snapshots: 0, thumbnails: 0 }
+    const reads = {
+      rows: 0,
+      scans: 0,
+      counts: 0,
+      snapshots: 0,
+      thumbnails: 0,
+      ranges: 0
+    }
     ;(window as any).galleryReads = reads
     for (const proto of [IDBObjectStore.prototype, IDBIndex.prototype]) {
       for (const name of [
@@ -282,6 +289,7 @@ test('gallery reloads read only thumbnails and repair individual misses', async 
         ;(proto as any)[name] = function (...args: unknown[]) {
           const store = (this.objectStore ?? this).name
           if (store === 'tiles' && name === 'get') reads.thumbnails++
+          if (store === 'tiles' && name === 'getAll') reads.ranges++
           if (store === 'snapshots' && name === 'get') reads.snapshots++
           if (store === 'completed') {
             if (name === 'get') reads.rows++
@@ -301,6 +309,7 @@ test('gallery reloads read only thumbnails and repair individual misses', async 
     scans: 0,
     counts: 1,
     thumbnails: 50,
+    ranges: 0,
     snapshots: 1
   })
 
@@ -312,7 +321,8 @@ test('gallery reloads read only thumbnails and repair individual misses', async 
     scans: 0,
     counts: 1,
     snapshots: 0,
-    thumbnails: 50
+    thumbnails: 0,
+    ranges: 1
   })
   await page.getByTitle('Filter images', { exact: true }).click()
   await expect.poll(async () => (await reads()).snapshots).toBe(1)

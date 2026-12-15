@@ -174,7 +174,24 @@ export async function readThumbnails(
   library: MySubClassedDexie,
   ids: number[]
 ) {
-  const rows = await withTiles((table) => table.bulkGet(ids))
+  const rows = await withTiles(async (table) => {
+    // Consecutive gallery IDs fit in one IndexedDB getAll. Timestamp order
+    // can differ from ID order, and an evicted tile must leave a gap.
+    if (ids.length > 1 && ids.every(Number.isSafeInteger)) {
+      const first = Math.min(...ids)
+      const last = Math.max(...ids)
+      if (last - first + 1 === ids.length && new Set(ids).size === ids.length) {
+        const range = await table
+          .where(':id')
+          .between(first, last, true, true)
+          .toArray()
+        const byId = new Map(range.map((row) => [row.id, row]))
+        return ids.map((id) => byId.get(id))
+      }
+    }
+    // Sparse filters should never pull unrelated thumbnails into memory.
+    return table.bulkGet(ids)
+  })
   const state = thumbnailState(library)
   if (!state || !rows) return []
   return rows.flatMap((row, i) =>
