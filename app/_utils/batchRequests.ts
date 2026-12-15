@@ -23,19 +23,24 @@ export const isBatchRequest = (job: MaybeBatch | null | undefined) =>
   Number.isFinite(job.batchSize) &&
   job.batchSize >= 1
 
-export const batchRecoveryLabel = (
+export const jobRecoveryLabel = (
   job: MaybeBatch & {
     jobStatus?: JobStatus
+    singleDownloadRetry?: unknown
     batchCancelStatus?: unknown
     batchCancelRequested?: boolean
     batchFirstFailures?: Record<string, number>
   }
 ) => {
-  if (!isBatchRequest(job) || job.jobStatus === JobStatus.Error) return
-  if (job.batchCancelStatus) return 'Saving finished images…'
-  if (job.batchCancelRequested) return 'Cancelling…'
-  if (job.batchFirstFailures && Object.keys(job.batchFirstFailures).length)
-    return 'Retrying download · no new request'
+  if (job.jobStatus === JobStatus.Error || job.jobStatus === JobStatus.Done)
+    return
+  if (isBatchRequest(job)) {
+    if (job.batchCancelStatus) return 'Saving finished images…'
+    if (job.batchCancelRequested) return 'Cancelling…'
+    if (!job.batchFirstFailures || !Object.keys(job.batchFirstFailures).length)
+      return
+  } else if (!job.singleDownloadRetry) return
+  return 'Retrying download · no new request'
 }
 
 export function batchProgress(

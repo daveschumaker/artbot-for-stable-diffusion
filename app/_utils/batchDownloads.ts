@@ -16,7 +16,8 @@ import {
   type BatchFailure
 } from './batchState'
 
-const IMAGE_DOWNLOAD_RETRY_MS = 120000
+import { canRetryDownload } from './downloadRetry'
+
 const REQUEST_ONLY_FIELDS = [
   'id',
   ...batchFields,
@@ -120,9 +121,7 @@ export async function downloadBatch(
       const { gen, index } = items[cursor++]
       await withDownloadSlot(async () => {
         if (stopped) return
-        const base64String = gen.img
-          ? await fetchImageFromUrl(gen.img, 30000)
-          : false
+        const base64String = gen.img ? await fetchImageFromUrl(gen.img) : false
         const commit = saveTail.then(async () => {
           if (stopped) return
           if (base64String) {
@@ -149,7 +148,7 @@ export async function downloadBatch(
               batchFirstFailures: { ...firstFailures }
             })
           }
-          if (Date.now() - firstFailures[gen.id] < IMAGE_DOWNLOAD_RETRY_MS) {
+          if (canRetryDownload(firstFailures[gen.id])) {
             retrying = true
           } else {
             failed.push({ id: gen.id, reason: 'download' })

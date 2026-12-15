@@ -10,6 +10,7 @@ import {
   refreshPolledBatch
 } from 'app/_controllers/pendingJobsCache'
 import { requestedImageCount } from './batchRequests'
+import { DOWNLOAD_RETRY_INTERVAL_MS } from './downloadRetry'
 import {
   describeFailures,
   failureReason,
@@ -128,7 +129,9 @@ export async function collectImages(
   if (failed.length !== failures(job).length) changes.batchFailures = failed
   if (!final && (job.batchFirstFailures || retrying)) {
     changes.batchFirstFailures = firstFailures
-    changes.batchDownloadRetryAt = retrying ? Date.now() + 6500 : undefined
+    changes.batchDownloadRetryAt = retrying
+      ? Date.now() + DOWNLOAD_RETRY_INTERVAL_MS
+      : undefined
   }
   if (final && retrying) {
     const delay = Math.min(60000, (job.batchDownloadRetryDelay || 2500) * 2)

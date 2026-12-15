@@ -33,7 +33,7 @@ import {
   updatePendingJobV2
 } from 'app/_controllers/pendingJobsCache'
 import { JobStatus } from '_types'
-import { clientHeader, getApiHostServer } from './appUtils'
+import { generationRequest } from 'app/_api/generationRequest'
 import { isBatchRequest, requestedImageCount } from './batchRequests'
 import {
   prepareBatchCancellation,
@@ -84,45 +84,22 @@ const latest = (job: PendingBatch) => {
   return cached && cached.id === job.id ? cached : { ...job }
 }
 
-async function withBatchDeadline<T>(
-  request: (signal: AbortSignal) => Promise<T>
-) {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 30000)
-  try {
-    return await request(controller.signal)
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 const fetchStatus = async (
-  requestId: string,
-  signal: AbortSignal
+  requestId: string
 ): Promise<{ ok: true; data: HordeStatus } | { ok: false; status: string }> => {
   if (Date.now() < statusCooldownUntil) {
     return { ok: false, status: 'API_COOLDOWN' }
   }
 
   try {
-    const res = await fetch(
-      `${getApiHostServer()}/api/v2/generate/status/${requestId}`,
-      {
-        method: 'GET',
-        signal,
-        headers: {
-          'Content-Type': 'application/json',
-          'Client-Agent': clientHeader()
-        }
-      }
-    )
-    if (res.status === 404) return { ok: false, status: 'NOT_FOUND' }
-    if (res.status === 429) {
+    const { status, ok, data } = await generationRequest(`status/${requestId}`)
+    if (status === 404) return { ok: false, status: 'NOT_FOUND' }
+    if (status === 429) {
       statusCooldownUntil = Date.now() + 30000
       return { ok: false, status: 'WAITING_FOR_PENDING_REQUEST' }
     }
-    if (!res.ok) return { ok: false, status: 'UNKNOWN_ERROR' }
-    return { ok: true, data: await res.json() }
+    if (!ok) return { ok: false, status: 'UNKNOWN_ERROR' }
+    return { ok: true, data }
   } catch (err) {
     return { ok: false, status: 'UNKNOWN_ERROR' }
   }
@@ -197,9 +174,7 @@ export const checkBatchJob = async (
   const check =
     snapshot.batchCancelStatus || snapshot.batchCancelRequested
       ? undefined
-      : await withBatchDeadline((signal) =>
-          checkImageStatus(snapshot.jobId, { cacheNotFound: false, signal })
-        )
+      : await checkImageStatus(snapshot.jobId, { cacheNotFound: false })
 
   return withBatchLock(snapshot.id, async () => {
     if (backupBusy()) return { success: false }
@@ -303,9 +278,7 @@ const applyBatchCheck = async (
   if (started === undefined) return { newImage: false }
   job.batchStatusFetchedAt = started
   setPendingJob(job)
-  const status = await withBatchDeadline((signal) =>
-    fetchStatus(requestId, signal)
-  )
+  const status = await fetchStatus(requestId)
   if (!status.ok) {
     if (status.status === 'NOT_FOUND') return handleNotFound(latest(job))
     return retryKnown() ?? { newImage: false }
@@ -399,9 +372,7 @@ const cancelAcknowledgedBatch = async (
   setPendingJob({ ...current, ...intent })
   const library = db.name
   const key = receiptKey(library, job)
-  const { success, data, status } = await withBatchDeadline((signal) =>
-    deletePendingJobFromApi(job.jobId, signal)
-  )
+  const { success, data, status } = await deletePendingJobFromApi(job.jobId)
   if (
     status === 404 &&
     db.name === library &&

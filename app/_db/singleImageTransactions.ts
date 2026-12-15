@@ -16,6 +16,7 @@ export type SingleImageProgress = Partial<
     | 'initWaitTime'
     | 'queue_position'
     | 'is_possible'
+    | 'singleDownloadRetry'
   >
 > & { errorMessage?: string; errorStatus?: string }
 
@@ -34,7 +35,10 @@ async function activeRequest(owner: Owner) {
 
 export function removeMissingSingleImage(owner: Owner) {
   return db.transaction('rw', db.pending, async () => {
-    if (await activeRequest(owner)) await db.pending.delete(owner.id)
+    const row = await activeRequest(owner)
+    // A late 404 from another tab must not discard a known download URL.
+    if (row && !row.singleDownloadRetry?.source)
+      await db.pending.delete(owner.id)
   })
 }
 
@@ -45,6 +49,11 @@ export function updateSingleImageProgress(
   return db.transaction('rw', db.pending, async () => {
     const row = await activeRequest(owner)
     if (!row) return
+    if (row.singleDownloadRetry && changes.singleDownloadRetry) {
+      // A stale poll from another tab can't restart the two-minute window.
+      changes.singleDownloadRetry.firstFailureAt =
+        row.singleDownloadRetry.firstFailureAt
+    }
     await db.pending.update(owner.id, changes)
     return { ...row, ...changes }
   })
@@ -70,6 +79,7 @@ export async function saveSingleImage(owner: Owner, result: SingleResult) {
 
       // A previous client may have saved the gallery image without its card.
       const { id, ...input } = request
+      delete input.singleDownloadRetry
       const { primary, companion, canRate, kudos } = result
       const existing = await library.completed
         .where('jobId')

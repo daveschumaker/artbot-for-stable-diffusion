@@ -12,7 +12,8 @@ import { splitIntoRequests } from './batchRequests'
 
 import { batchFields } from './batchState'
 
-const BATCH_FIELDS = [
+const REQUEST_FIELDS = [
+  'singleDownloadRetry',
   ...batchFields,
   'batchIndex',
   'hordeRequestId',
@@ -47,9 +48,8 @@ const cloneImageParams = async (imageParams: CreateImageRequest) => {
   const clonedParams = Object.assign({}, imageParams)
   clonedParams.timestamp = Date.now()
 
-  // Rerolls and edits can start from a batched request or one of its images.
-  // A new row is only batched if createPendingJob decides it should be.
-  for (const field of BATCH_FIELDS) {
+  // Rerolls and edits start fresh even when cloned from a pending download.
+  for (const field of REQUEST_FIELDS) {
     delete (clonedParams as unknown as Record<string, unknown>)[field]
   }
 

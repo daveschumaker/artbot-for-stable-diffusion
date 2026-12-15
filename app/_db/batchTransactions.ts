@@ -43,6 +43,7 @@ export const claimPendingJobForSubmission = async (id: number, jobId: string) =>
       // When this tab took it. See recoverBatchSubmissions.
       requestedAt: Date.now()
     }
+    delete claimed.singleDownloadRetry
     await db.pending.put(claimed)
     return claimed
   })

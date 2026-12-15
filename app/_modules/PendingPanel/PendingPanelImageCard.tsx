@@ -24,7 +24,7 @@ import {
 import { cancelPendingJob } from 'app/_utils/batchJobs'
 import {
   batchProgress,
-  batchRecoveryLabel,
+  jobRecoveryLabel,
   isBatchRequest
 } from 'app/_utils/batchRequests'
 import {
@@ -43,7 +43,7 @@ import { previewSource } from 'app/_utils/imageData'
 const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
   const [favorited, setFavorited] = useState(imageJob.favorited)
 
-  const recoveryLabel = batchRecoveryLabel(imageJob)
+  const recoveryLabel = jobRecoveryLabel(imageJob)
   const serverHasJob =
     imageJob.jobStatus === JobStatus.Queued ||
     imageJob.jobStatus === JobStatus.Processing ||

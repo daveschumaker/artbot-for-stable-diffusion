@@ -24,6 +24,11 @@ export interface CreateImageJob {
   allowNsfw?: boolean
   base64String?: string
   batchSize?: number
+  singleDownloadRetry?: {
+    firstFailureAt: number
+    retryAt: number
+    source?: SingleImageSource
+  }
   canvasData?: any
   canvasStore?: any
   cfg_scale: number
@@ -124,6 +129,12 @@ export interface GeneratedImage
   thumbnail: string
 }
 
+export interface SingleImageSource {
+  generations: AiHordeGeneration[]
+  kudos: number
+  shared: boolean
+}
+
 export interface FinishedImageResponse {
   success: boolean
   jobId: string
@@ -133,6 +144,7 @@ export interface FinishedImageResponse {
 }
 
 export interface FinishedImageResponseError {
+  retrySource?: SingleImageSource
   message: string
   status: string
   success: boolean

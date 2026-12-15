@@ -1,7 +1,7 @@
 /** @jest-environment jsdom */
 import { act, renderHook } from '@testing-library/react'
 import { JobStatus } from '_types'
-import { batchRecoveryLabel } from 'app/_utils/batchRequests'
+import { jobRecoveryLabel } from 'app/_utils/batchRequests'
 import {
   createPanelSnapshotReader,
   pendingJobsRevision,
@@ -39,12 +39,12 @@ it('refreshes the mounted panel across cancellation, saving and expiry', () => {
     return result.current.flat()[0]
   }
   try {
-    expect(batchRecoveryLabel(tick({}))).toBeUndefined()
-    expect(batchRecoveryLabel(tick({ batchCancelRequested: true }))).toBe(
+    expect(jobRecoveryLabel(tick({}))).toBeUndefined()
+    expect(jobRecoveryLabel(tick({ batchCancelRequested: true }))).toBe(
       'Cancelling…'
     )
     expect(
-      batchRecoveryLabel(tick({ batchCancelStatus: { generations: [] } }))
+      jobRecoveryLabel(tick({ batchCancelStatus: { generations: [] } }))
     ).toBe('Saving finished images…')
     const expired = tick({
       jobStatus: JobStatus.Error,
@@ -54,7 +54,7 @@ it('refreshes the mounted panel across cancellation, saving and expiry', () => {
     act(notify)
     expect(read).toHaveBeenCalledTimes(reads)
     expect(expired.batchCancelRequested).toBe(true)
-    expect(batchRecoveryLabel(expired)).toBeUndefined()
+    expect(jobRecoveryLabel(expired)).toBeUndefined()
   } finally {
     unmount()
     expect(unsubscribe).toHaveBeenCalled()
