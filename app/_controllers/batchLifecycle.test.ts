@@ -179,6 +179,7 @@ const load = () => ({
   cache: require('app/_controllers/pendingJobsCache'),
   controller: require('app/_controllers/pendingJobsController'),
   database: require('app/_utils/db'),
+  batches: require('app/_db/batchTransactions'),
   dexie: require('app/_db/dexie').db,
   imageCache: require('app/_utils/imageCache'),
   batchJobs: require('app/_utils/batchJobs'),
@@ -551,7 +552,7 @@ describe('batched image requests', () => {
       await queue({ numImages: 40 })
       const claims = await Promise.all(
         allCached().map((row) =>
-          app.database.claimPendingJobForSubmission(row.id, row.jobId)
+          app.batches.claimPendingJobForSubmission(row.id, row.jobId)
         )
       )
       expect(claims.filter(Boolean)).toHaveLength(1)
@@ -1727,8 +1728,8 @@ describe('batched image requests', () => {
         models: [],
         thumbnail: 'thumb'
       }
-      await app.database.saveBatchImageAndCard(owner, image)
-      await app.database.saveBatchImageAndCard(owner, image)
+      await app.batches.saveBatchImageAndCard(owner, image)
+      await app.batches.saveBatchImageAndCard(owner, image)
       expect(await app.dexie.pending.get(owner.id)).toMatchObject({
         batchSavedIds: ['generation'],
         batchKudosAssigned: 7

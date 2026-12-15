@@ -21,11 +21,10 @@ import {
   type HordeStatus,
   type PendingBatch
 } from './batchState'
+import { saveBatchImageAndCard, settleBatch } from 'app/_db/batchTransactions'
 import {
-  saveBatchImageAndCard,
   fetchCompletedJobsById,
   getPendingJobById,
-  settleBatch,
   updatePendingJobInDexie
 } from './db'
 

@@ -36,12 +36,11 @@ import { JobStatus } from '_types'
 import { clientHeader, getApiHostServer } from './appUtils'
 import { isBatchRequest, requestedImageCount } from './batchRequests'
 import {
-  getPendingJobById,
   prepareBatchCancellation,
   reserveBatchStatusFetch,
-  retryFailedBatch,
-  updatePendingJobInDexie
-} from './db'
+  retryFailedBatch
+} from 'app/_db/batchTransactions'
+import { getPendingJobById, updatePendingJobInDexie } from './db'
 
 // The Horde allows 10 status calls a minute per request.
 const STATUS_MIN_INTERVAL_MS = 6500

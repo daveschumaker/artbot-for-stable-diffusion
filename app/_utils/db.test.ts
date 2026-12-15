@@ -4,6 +4,7 @@
 import 'fake-indexeddb/auto'
 import { JobStatus } from '_types'
 import { db } from 'app/_db/dexie'
+import { saveBatchImageAndCard } from 'app/_db/batchTransactions'
 import { SourceProcessing } from './promptUtils'
 import {
   _allCompletedJobs,
@@ -13,8 +14,6 @@ import {
   addPendingJobToDexie,
   allPendingJobs,
   bulkDeleteImages,
-  claimPendingJobForSubmission,
-  failStaleRequestedJobs,
   countCompletedJobs,
   countFilterCompleted,
   deleteAllPendingErrors,
@@ -44,7 +43,6 @@ import {
   getPrompts,
   imageCount,
   pendingCount,
-  saveBatchImageAndCard,
   selectedGalleryImages,
   setDefaultPrompt,
   updateAllPendingJobs,
@@ -574,72 +572,6 @@ describe('gallery filters', () => {
 })
 
 describe('pending jobs', () => {
-  it('records when a job was claimed', async () => {
-    const id = await db.pending.add({
-      jobId: 'job',
-      jobStatus: JobStatus.Waiting
-    })
-    const before = Date.now()
-
-    await claimPendingJobForSubmission(id, 'job')
-
-    expect((await db.pending.get(id)).requestedAt).toBeGreaterThanOrEqual(
-      before
-    )
-  })
-
-  // A reload or closed tab can leave a job "Requested". Nothing sends or
-  // polls it again, so it would sit there for good.
-  it('marks abandoned claims as failed, and only those', async () => {
-    const minutesAgo = (minutes: number) => Date.now() - minutes * 60 * 1000
-    const [abandoned, fromOldVersion, inProgress, queued] =
-      await db.pending.bulkAdd(
-        [
-          {
-            jobId: 'a',
-            jobStatus: JobStatus.Requested,
-            requestedAt: minutesAgo(5)
-          },
-          // Older versions didn't record a claim time.
-          { jobId: 'b', jobStatus: JobStatus.Requested },
-          // Another tab is sending this one right now.
-          {
-            jobId: 'c',
-            jobStatus: JobStatus.Requested,
-            requestedAt: minutesAgo(0.5)
-          },
-          { jobId: 'd', jobStatus: JobStatus.Queued }
-        ],
-        { allKeys: true }
-      )
-
-    expect(await failStaleRequestedJobs()).toBe(2)
-
-    for (const id of [abandoned, fromOldVersion]) {
-      expect(await db.pending.get(id)).toMatchObject({
-        jobStatus: JobStatus.Error,
-        errorMessage: expect.stringContaining("couldn't confirm")
-      })
-    }
-    expect((await db.pending.get(inProgress)).jobStatus).toBe(
-      JobStatus.Requested
-    )
-    expect((await db.pending.get(queued)).jobStatus).toBe(JobStatus.Queued)
-  })
-
-  it('lets only one tab claim a waiting job and rejects stale job ids', async () => {
-    const id = await db.pending.add({
-      jobId: 'shared-job',
-      jobStatus: JobStatus.Waiting
-    })
-    expect(await claimPendingJobForSubmission(id, 'old-job')).toBeNull()
-    const claims = await Promise.all([
-      claimPendingJobForSubmission(id, 'shared-job'),
-      claimPendingJobForSubmission(id, 'shared-job')
-    ])
-    expect(claims.filter(Boolean)).toHaveLength(1)
-    expect((await db.pending.get(id)).jobStatus).toBe(JobStatus.Requested)
-  })
   it('adds a new job without carrying over its table id', async () => {
     await addPendingJobToDexie({ id: 999, jobId: 'new' } as any)
 

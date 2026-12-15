@@ -1,7 +1,7 @@
 // A POST can succeed while IndexedDB is locked by a backup or out of space.
 // Keep only the returned ID until its pending-row transaction commits.
 const prefix = 'ArtBotBatchAcknowledgement:'
-interface Claim {
+export interface BatchClaim {
   id: number
   jobId: string
   requestedAt?: number
@@ -11,12 +11,12 @@ interface Claim {
 
 const uncommitted = new Map<
   string,
-  { claim: Claim; hordeId: string; persisted: boolean }
+  { claim: BatchClaim; hordeId: string; persisted: boolean }
 >()
 
 export const rememberAcknowledgement = (
   library: string,
-  claim: Claim,
+  claim: BatchClaim,
   hordeId: string
 ) => {
   const key =

@@ -122,6 +122,7 @@ const load = () => ({
   cache: require('app/_controllers/pendingJobsCache'),
   controller: require('app/_controllers/pendingJobsController'),
   database: require('app/_utils/db'),
+  batches: require('app/_db/batchTransactions'),
   dexie: require('app/_db/dexie').db,
   imageCache: require('app/_utils/imageCache'),
   pendingUtils: require('app/_utils/pendingUtils')
@@ -391,7 +392,7 @@ describe('image job lifecycle', () => {
     it('never claims a job twice while its claim is blocked', async () => {
       await queueJobs({ numImages: 3 })
       const Dexie = require('dexie').default
-      const claims = jest.spyOn(app.database, 'claimPendingJobForSubmission')
+      const claims = jest.spyOn(app.batches, 'claimPendingJobForSubmission')
 
       let finishExport!: () => void
       const exportDone = new Promise<void>((resolve) => {

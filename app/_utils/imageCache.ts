@@ -16,12 +16,15 @@ import {
   FinishedImageResponseError,
   JobStatus
 } from '_types'
+import type { BatchClaim } from './batchAcknowledgements'
 import {
   acknowledgeBatch,
-  rejectBatchSubmission,
+  claimPendingJobForSubmission,
+  rejectBatchSubmission
+} from 'app/_db/batchTransactions'
+import {
   addCompletedJobToDexie,
   addImageToDexie,
-  claimPendingJobForSubmission,
   deletePendingJobFromDb,
   getImageDetails,
   updateAllPendingJobs
@@ -125,7 +128,7 @@ export const sendJobToApi = async (imageParams: CreateImageJob) => {
 
 const submitJob = async (imageParams: CreateImageJob) => {
   const library = db.name
-  let submission: Parameters<typeof rejectBatchSubmission>[1] | undefined
+  let submission: BatchClaim | undefined
   const rejectBatch = async (failure?: {
     message: string
     failSiblings: boolean

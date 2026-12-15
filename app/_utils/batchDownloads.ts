@@ -6,11 +6,8 @@ import {
 } from 'app/_controllers/pendingJobsCache'
 import { generateBase64Thumbnail } from './imageUtils'
 import { promptMetadataText, withPromptMetadata } from './promptMetadata'
-import {
-  getImageDetails,
-  saveBatchImageAndCard,
-  updatePendingJobInDexie
-} from './db'
+import { saveBatchImageAndCard } from 'app/_db/batchTransactions'
+import { getImageDetails, updatePendingJobInDexie } from './db'
 import {
   batchFields,
   type PendingBatch,

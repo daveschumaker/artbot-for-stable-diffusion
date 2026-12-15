@@ -1,5 +1,6 @@
 import { restoredJobsPaused } from 'app/_backup/platform'
 import { db } from 'app/_db/dexie'
+import { recoverBatchSubmissions } from 'app/_db/batchTransactions'
 import Dexie, { type Transaction } from 'dexie'
 /**
  * pendingJobsCache
@@ -12,7 +13,6 @@ import { JobStatus } from '_types'
 import {
   allPendingJobs,
   deletePendingJobFromDb,
-  failStaleRequestedJobs,
   getPendingJobById,
   updatePendingJobInDexie
 } from 'app/_utils/db'
@@ -316,6 +316,13 @@ const DEBUG_PENDING_CACHE = async () => {
   logDebug('-- pendingJobs IndexedDb table', jobs)
 }
 
+export async function recoverPendingSubmissions(
+  isSubmitting?: (id: number) => boolean
+) {
+  const { recovered } = await recoverBatchSubmissions(isSubmitting)
+  for (const row of recovered) setPendingJob(row)
+}
+
 export const initLoadPendingJobsFromDb = async () => {
   if (typeof window !== 'undefined') {
     window.DEBUG_PENDING_CACHE = DEBUG_PENDING_CACHE
@@ -323,9 +330,9 @@ export const initLoadPendingJobsFromDb = async () => {
 
   // Before loading, so the cache never shows these as still in progress.
   try {
-    if (!restoredJobsPaused()) await failStaleRequestedJobs()
+    if (!restoredJobsPaused()) await recoverPendingSubmissions()
   } catch (err) {
-    logDebug('failStaleRequestedJobs failed', err)
+    logDebug('Submission recovery failed', err)
   }
 
   await reconcilePendingJobs()
