@@ -1,6 +1,24 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
 import { useSearchParams } from 'next/navigation'
-import { galleryQuery, readGalleryPage } from 'app/_db/galleryStartup'
+import { basePath } from 'BASE_PATH'
+import {
+  galleryQuery,
+  prepareInitialGallery,
+  readGalleryPage
+} from 'app/_db/galleryStartup'
+
+// Start reading as soon as the gallery route module runs, before React
+// mounts the page. A prefetch on a different route must not open a library.
+if (typeof window !== 'undefined') {
+  const path = window.location.pathname
+  if (path === basePath + '/images' || path === basePath + '/images/') {
+    try {
+      prepareInitialGallery()
+    } catch {
+      // The mounted reader handles unavailable storage and offers retry.
+    }
+  }
+}
 
 function galleryUrl(query: URLSearchParams) {
   return query.size ? `?${query}` : window.location.pathname

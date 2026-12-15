@@ -6,7 +6,6 @@ import { useCallback } from 'react'
 import LazyLoad from 'app/_components/LazyLoad'
 import { trackEvent } from 'app/_api/telemetry'
 import useComponentState from 'app/_hooks/useComponentState'
-import { useWindowSize } from 'app/_hooks/useWindowSize'
 import { bulkDeleteImages } from 'app/_utils/db'
 import MenuButton from 'app/_components/MenuButton'
 import PageTitle from 'app/_components/PageTitle'
@@ -33,7 +32,6 @@ const RelatedImages = ({
 }) => {
   const confirmationModal = useModal(ConfirmationModal)
   useScrollToLocation()
-  const size = useWindowSize()
   const [componentState, setComponentState] = useComponentState({
     deleteMode: false,
     deleteSelection: [],
@@ -41,13 +39,6 @@ const RelatedImages = ({
   })
 
   const [showImageModal] = useRelatedImageModal()
-
-  let imageColumns = 2
-  if ((size?.width ?? 0) > 1280) {
-    imageColumns = 4
-  } else if ((size?.width ?? 0) > 800) {
-    imageColumns = 3
-  }
 
   const handleDeleteImageClick = async () => {
     trackEvent({
@@ -217,7 +208,7 @@ const RelatedImages = ({
       </div>
       <div className="mt-4 flex gap-y-2.5 flex-wrap gap-x-2.5">
         <a id="related-images"></a>
-        <MasonryLayout columns={imageColumns} gap={8}>
+        <MasonryLayout gap={8}>
           {filteredImages.map(
             (image: {
               id: string

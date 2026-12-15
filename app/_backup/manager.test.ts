@@ -408,6 +408,29 @@ it('refuses unsupported versions and false completeness without altering the act
   }
 })
 
+it('reads one gallery preference without collecting unrelated image inputs', async () => {
+  const { preferenceStorage, SELECTION_KEY } = await import('./platform')
+  storage.setItem('imagePageSort', 'old')
+  storage.setItem('showLayout', 'grid')
+  storage.setItem('img2img_base64', 'private-image')
+  const get = jest.spyOn(storage, 'getItem')
+  const preferences = preferenceStorage(storage)
+  expect(preferences.getItem('imagePageSort')).toBe('old')
+  expect(get.mock.calls).toEqual([[SELECTION_KEY], ['imagePageSort']])
+
+  storage.setItem(
+    SELECTION_KEY,
+    JSON.stringify({
+      name: 'restored',
+      generation: 'next',
+      localPreferences: { imagePageSort: 'new' }
+    })
+  )
+  expect(preferences.getItem('imagePageSort')).toBe('new')
+  expect(preferences.getItem('showLayout')).toBeNull()
+  expect(() => preferences.getItem('unknown')).toThrow()
+})
+
 it('packs large persistent preferences into bounded parts and restores or rolls them back with the library', async () => {
   const { preferenceStorage } = await import('./platform')
   const sourceText = 'source-data-🐕'.repeat(100000)
