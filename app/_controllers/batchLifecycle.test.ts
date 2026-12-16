@@ -572,6 +572,7 @@ describe('batched image requests', () => {
 
     it.each([
       ['cancel', true],
+      ['cancel', false],
       ['retry', true],
       ['removed', true],
       ['superseded', true],
@@ -604,7 +605,7 @@ describe('batched image requests', () => {
           horde.finish('horde-1', 1)
           if (action === 'cancel') await app.batchJobs.cancelPendingJob(row)
           if (action === 'retry')
-            await app.batchJobs.retryBatchJob({
+            await app.batchJobs.retryPendingJob({
               ...row,
               jobStatus: JobStatus.Error
             })
@@ -913,6 +914,35 @@ describe('batched image requests', () => {
       expect(horde.deletes).toEqual(['horde-1'])
       expect(await app.dexie.pending.count()).toBe(0)
     })
+
+    it.each([true, false])(
+      'keeps the warning if cancellation races an unconfirmed POST with batching=%s',
+      async (batching) => {
+        app.AppSettings.set('batchImageRequests', batching)
+        await queue({ numImages: batching ? 2 : 1 })
+        let timeout!: () => void
+        horde.fetch.mockImplementationOnce(
+          () =>
+            new Promise((_resolve, reject) => {
+              timeout = () =>
+                reject(new DOMException('Timed out', 'TimeoutError'))
+            })
+        )
+        const submission = submitAll()
+        await waitFor(() => expect(timeout).toBeDefined())
+        await app.batchJobs.cancelPendingJob(allCached()[0])
+        timeout()
+        await submission
+        await app.cache.initLoadPendingJobsFromDb()
+        expect(allCached()).toEqual([
+          expect.objectContaining({
+            jobStatus: JobStatus.Error,
+            batchCancelRequested: true,
+            errorMessage: expect.stringContaining('extra kudos')
+          })
+        ])
+      }
+    )
 
     it('honors a cancellation from a stale waiting card when the POST is rate limited', async () => {
       await queue({ numImages: 2 })
@@ -1349,7 +1379,7 @@ describe('batched image requests', () => {
       const failed = app.cache.getPendingJob('horde-1')
       expect(failed.batchKudosTotal).toBe(20)
       expect(failed.batchResult).toBeUndefined()
-      await app.batchJobs.retryBatchJob(failed)
+      await app.batchJobs.retryPendingJob(failed)
       await submitAll()
       expect(horde.submissions.map((body) => body.params.n)).toEqual([2, 1])
       mockImages.validUrls = null
@@ -1505,6 +1535,38 @@ describe('batched image requests', () => {
         batchSize: 2
       })
     })
+
+    it.each([true, false])(
+      'stale error actions cannot affect a retry with batching=%s',
+      async (batching) => {
+        app.AppSettings.set('batchImageRequests', batching)
+        await queue({ numImages: 1 })
+        const waiting = allCached()[0]
+        horde.fetch.mockResolvedValueOnce(response(400, { message: 'invalid' }))
+        await submitAll()
+        const failed = allCached()[0]
+        expect(failed.jobStatus).toBe(JobStatus.Error)
+        await app.batchJobs.retryPendingJob(failed)
+        await app.batchJobs.cancelPendingJob(failed)
+        const retry = allCached()[0]
+        expect(retry.jobId).not.toBe(waiting.jobId)
+        await submitAll()
+        await app.batchJobs.cancelPendingJob(failed)
+        await app.batchJobs.retryPendingJob(failed)
+        await app.batchJobs.cancelPendingJob(waiting)
+        const active = allCached()[0]
+        expect(active.jobId).toBe('horde-1')
+        expect(horde.deletes).toEqual([])
+        await app.batchJobs.retryPendingJob(active)
+        await submitAll()
+        expect(horde.submissions).toHaveLength(1)
+        expect((await app.dexie.pending.get(active.id)).jobId).toBe('horde-1')
+        if (batching) {
+          await app.batchJobs.cancelPendingJob(retry)
+          expect(horde.deletes).toEqual(['horde-1'])
+        }
+      }
+    )
 
     it('skips a batch that started processing after Clear Pending selected it', async () => {
       await submitBatch(2)
@@ -1708,6 +1770,30 @@ describe('batched image requests', () => {
           k.startsWith('ArtBotBatchCancellation:')
         )
       ).toBe(false)
+    })
+
+    it('reopens expired downloads when DELETE returns a working URL', async () => {
+      await submitBatch(3)
+      horde.finish('horde-1', 1)
+      horde.finish('horde-1', 1, { censored: true })
+      mockImages.validUrls = new Set()
+      await poll()
+      advance(125000)
+      await poll()
+      const row = app.cache.getPendingJob('horde-1')
+      expect(row.batchFailures).toContainEqual({
+        id: 'horde-1-img-0',
+        reason: 'download'
+      })
+      const generations = horde.requests.get('horde-1')!.generations
+      generations[0].img = 'https://r2.example.com/fresh.webp'
+      generations[1].censored = false
+      mockImages.validUrls = new Set(generations.map((gen) => gen.img))
+      await app.batchJobs.cancelPendingJob(row)
+      expect((await savedImages()).map((image: any) => image.jobId)).toEqual([
+        'horde-1-img-0'
+      ])
+      expect(app.cache.getPendingJob('horde-1')).toBeUndefined()
     })
 
     it('collects a previously unavailable URL when cancellation returns 404', async () => {

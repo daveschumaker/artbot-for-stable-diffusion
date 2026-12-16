@@ -193,6 +193,23 @@ test('selection spans pages without duplicates and ends on a filter change', asy
   await expectRows(page, newest.slice(50, 100))
 })
 
+test('holding Enter or pressing Enter on Cancel keeps selected images', async ({
+  page
+}) => {
+  await page.getByTitle('Select Images', { exact: true }).click()
+  await page.locator('[data-gallery-index="0"] img').click()
+  await page.keyboard.down('Enter')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toHaveAccessibleName('Delete image')
+  await page.keyboard.down('Enter')
+  await page.keyboard.up('Enter')
+  await dialog.getByRole('button', { name: 'Cancel' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toHaveCount(0)
+  await page.reload()
+  await expectRows(page, newest.slice(0, 50))
+})
+
 test('Enter and both delete buttons require a selection and share confirmation', async ({
   page
 }) => {

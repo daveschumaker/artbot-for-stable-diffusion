@@ -17,9 +17,9 @@ const ConfirmationModal = ({
         modal.remove()
       }
 
-      if (e.keyCode === 13) {
-        onConfirmClick()
-      }
+      // Let the focused button handle Enter. Holding the shortcut that
+      // opened the dialog must never activate a destructive button.
+      if (e.key === 'Enter' && e.repeat) e.preventDefault()
     }
     window.addEventListener('keydown', handleKeyPress)
     return () => window.removeEventListener('keydown', handleKeyPress)

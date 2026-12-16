@@ -72,7 +72,18 @@ export async function collectImages(
   const status = mergeResult(job, response)
   const generations = status.generations ?? []
   const saved = new Set(savedIds(job))
-  const failed = failures(job)
+  // A final receipt can refresh an expired download URL. Only reopen those
+  // downloads, never images rejected by a worker or already saved.
+  const returned = new Set(
+    final
+      ? response.generations
+          ?.filter((gen) => gen?.img && !isUnusable(gen))
+          .map((gen) => gen.id)
+      : []
+  )
+  const failed = failures(job).filter(
+    (failure) => failure.reason !== 'download' || !returned.has(failure.id)
+  )
   const failedIds = new Set(failed.map((f) => f.id))
   const outstanding = generations.filter(
     (gen) => !saved.has(gen.id) && !failedIds.has(gen.id)

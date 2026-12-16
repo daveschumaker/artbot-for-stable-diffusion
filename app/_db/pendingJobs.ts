@@ -47,6 +47,29 @@ export const getPendingJobDetails = async (jobId: string) => {
 /** One pending row by table id. Unlike allPendingJobs, errors aren't hidden. */
 export const getPendingJobById = (id: number) => db.pending.get(id)
 
+// Acknowledgement replaces the temporary ID, while a manual retry starts a
+// distinct submission on the same row. An old Error card can only remove
+// the error it displayed.
+export function matchesPendingRequest(
+  snapshot: PendingBatch,
+  row: PendingBatch
+) {
+  if (snapshot.id !== row.id) return false
+  if (
+    snapshot.jobStatus === JobStatus.Error ||
+    row.jobStatus === JobStatus.Error
+  )
+    return snapshot.jobStatus === row.jobStatus && snapshot.jobId === row.jobId
+  if (snapshot.jobId === row.jobId) return true
+  return (
+    (snapshot.jobStatus === JobStatus.Waiting ||
+      snapshot.jobStatus === JobStatus.Requested) &&
+    row.batchSubmissionId === snapshot.jobId &&
+    (row.jobStatus === JobStatus.Queued ||
+      row.jobStatus === JobStatus.Processing)
+  )
+}
+
 export async function addPendingJobToDexie(job: CreateImageRequest) {
   if (await getPendingJobDetails(job.jobId)) return db.pending.put({ ...job })
   // A reroll can carry the original image's id. Let Dexie assign a new one.

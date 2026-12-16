@@ -25,6 +25,7 @@ export interface HordeStatus {
 }
 
 interface BatchState {
+  batchSubmissionId: string
   batchSize: number
   batchSavedIds: string[]
   batchFailures: BatchFailure[]
@@ -56,6 +57,7 @@ export type PendingBatch = CreateImageRequest &
 
 // Exhaustive so adding a new field requires defining its cleanup behavior.
 export const batchFields = Object.keys({
+  batchSubmissionId: true,
   batchSize: true,
   batchSavedIds: true,
   batchFailures: true,

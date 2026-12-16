@@ -38,7 +38,7 @@ import { isBatchRequest, requestedImageCount } from './batchRequests'
 import {
   prepareBatchCancellation,
   reserveBatchStatusFetch,
-  retryFailedBatch
+  retryFailedJob
 } from 'app/_db/batchTransactions'
 import { getPendingJobById, updatePendingJobInDexie } from 'app/_db/pendingJobs'
 
@@ -287,14 +287,24 @@ const applyBatchCheck = async (
   return collectImages(job, status.data, { final: false })
 }
 
-export const retryBatchJob = async (job: PendingBatch) => {
+export const retryPendingJob = async (job: PendingBatch) => {
   if (
     job.jobStatus === JobStatus.Queued ||
     job.jobStatus === JobStatus.Processing
-  )
-    return checkBatchJob(job)
+  ) {
+    if (isBatchRequest(job)) return checkBatchJob(job)
+    const { checkCurrentJob } = await import('./imageCache')
+    const current = await getPendingJobById(job.id)
+    if (
+      current?.jobId === job.jobId &&
+      (current.jobStatus === JobStatus.Queued ||
+        current.jobStatus === JobStatus.Processing)
+    )
+      return checkCurrentJob(current)
+    return refreshPendingJobFromDb(job.id, job.jobId)
+  }
   if (job.jobStatus !== JobStatus.Error) return
-  await retryFailedBatch(job.id, job.jobId)
+  await retryFailedJob(job.id, job.jobId)
   await refreshPendingJobFromDb(job.id, job.jobId)
 }
 
@@ -312,7 +322,10 @@ export const cancelPendingJob = async (
   const serverHasJob =
     job.jobStatus === JobStatus.Queued || job.jobStatus === JobStatus.Processing
 
-  if (!isBatchRequest(job)) {
+  if (
+    !isBatchRequest(job) &&
+    (serverHasJob || job.jobStatus === JobStatus.Done)
+  ) {
     // Single-image requests: cancel on the Horde without waiting, as before.
     if (serverHasJob) deletePendingJobFromApi(job.jobId)
     deletePendingJob(job.jobId)
@@ -323,10 +336,7 @@ export const cancelPendingJob = async (
     const receipt =
       latest(job).batchCancelStatus ??
       readCancellationReceipt(receiptKey(db.name, job))
-    const current = await prepareBatchCancellation(
-      job.id,
-      scope === 'queued-only' ? job.jobId : undefined
-    )
+    const current = await prepareBatchCancellation(job, scope === 'queued-only')
     await refreshPendingJobFromDb(job.id, job.jobId)
     if (!current || current.jobStatus === JobStatus.Requested) return
     if (receipt && !current.batchCancelStatus)

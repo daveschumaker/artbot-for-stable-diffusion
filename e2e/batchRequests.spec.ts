@@ -375,6 +375,32 @@ test('Processing filter includes submissions and updates queue details at consta
   ).toBeVisible()
 })
 
+test('checking a stalled single keeps its original Horde request', async ({
+  page
+}) => {
+  const horde = createHorde(1)
+  await horde.install(page)
+  await disableBatching(page)
+  await requestImages(page, 'slow single', 1)
+  await expect
+    .poll(() =>
+      db(
+        page,
+        "return (await db.pending.where('jobId').equals('batch-1').first())?.jobStatus"
+      )
+    )
+    .toBe('processing')
+  await page.clock.setFixedTime(new Date(Date.now() + 90000))
+  await page.goto('/artbot/pending')
+  await page.getByRole('button', { name: 'Check status' }).click()
+  horde.finishAll()
+  await expect
+    .poll(() => completedIds(page), { timeout: 30000 })
+    .toHaveLength(1)
+  expect(horde.submissions).toHaveLength(1)
+  expect(horde.deletes).toEqual([])
+})
+
 test('checking a stalled batch keeps its Horde request and collects the result', async ({
   page
 }) => {
@@ -595,6 +621,43 @@ test('counting survives a failed gallery write and a lost acknowledgement across
   expect(horde.submissions).toHaveLength(1)
 })
 
+test('an invalid count receipt does not block later images', async ({
+  page
+}) => {
+  const horde = createHorde()
+  await horde.install(page)
+  const deliveries: string[] = []
+  await page.route('**/artbot/api/telemetry', async (route) => {
+    const { event, generationId } = route.request().postDataJSON()
+    if (event !== 'IMAGE_RECEIVED_FROM_API') return route.fallback()
+    deliveries.push(generationId)
+    if (generationId === 'rejected')
+      return route.fulfill({
+        status: 400,
+        json: { status: 'invalid generation' }
+      })
+    return route.fulfill({ json: { status: 'ok' } })
+  })
+  await page.goto('/artbot/images')
+  await page.waitForFunction(() => !!(window as any)._artbotDb?.settings)
+  await page.evaluate(async () => {
+    const name = 'pendingImageCount'
+    await (window as any)._artbotDb.settings.bulkAdd(
+      ['invalid key', 'rejected', 'valid'].map((generationId) => ({
+        name,
+        generationId
+      }))
+    )
+    window.dispatchEvent(new Event('online'))
+  })
+  await expect
+    .poll(() =>
+      db(page, "return db.settings.where({name: 'pendingImageCount'}).count()")
+    )
+    .toBe(0)
+  expect(deliveries).toEqual(['rejected', 'valid'])
+})
+
 test('splits more than 20 images into several batches', async ({ page }) => {
   test.setTimeout(120000)
   const horde = createHorde()
@@ -671,6 +734,48 @@ test('two tabs share a batch without submitting it twice', async ({
   await second.waitForTimeout(3000)
   expect(horde.submissions).toHaveLength(1)
   expect(await completedIds(page)).toHaveLength(6)
+})
+
+test('removing a stale error in the queue leaves a second tab’s retry running', async ({
+  page,
+  context
+}) => {
+  const horde = createHorde()
+  await horde.install(page)
+  await page.setViewportSize({ width: 1400, height: 900 })
+  await page.route(
+    /aihorde\.net\/api\/v2\/generate\/async/,
+    (route) =>
+      route.fulfill({
+        status: 400,
+        headers: CORS,
+        json: { message: 'Initial rejection' }
+      }),
+    { times: 1 }
+  )
+  await requestImages(page, 'retry from another tab', 2)
+  await expect
+    .poll(() => db(page, 'return (await db.pending.toArray())[0]?.jobStatus'))
+    .toBe('error')
+  await page.getByAltText('Pending image').first().click({ force: true })
+  const remove = page.getByRole('button', { name: 'Remove', exact: true })
+  await expect(remove).toBeVisible()
+  const other = await context.newPage()
+  await horde.install(other)
+  await other.goto('/artbot/pending')
+  await other.getByRole('button', { name: 'Request again' }).click()
+  await expect
+    .poll(() => db(other, 'return (await db.pending.toArray())[0]?.jobId'))
+    .toBe('batch-1')
+  await page.bringToFront()
+  await remove.click()
+  await expect(remove).toHaveCount(0)
+  expect(horde.deletes).toEqual([])
+  horde.finishAll()
+  await expect
+    .poll(() => completedIds(page), { timeout: 30000 })
+    .toHaveLength(2)
+  expect(horde.submissions).toHaveLength(1)
 })
 
 test('a second tab can cancel a slow submission after the stale-claim timeout', async ({

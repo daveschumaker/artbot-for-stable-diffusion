@@ -1,6 +1,6 @@
 import { CREATE_NEW_JOB_INTERVAL } from '_constants'
 import type { CreateImageJob } from '_types'
-import { createImage } from 'app/_api/createImage'
+import { createImage, unconfirmedSubmission } from 'app/_api/createImage'
 import { trackEvent } from 'app/_api/telemetry'
 import {
   reconcilePendingJobs,
@@ -11,7 +11,8 @@ import {
 import {
   acknowledgeSubmission,
   claimPendingJobForSubmission,
-  rejectPendingSubmission
+  rejectPendingSubmission,
+  type SubmissionFailure
 } from 'app/_db/batchTransactions'
 import { db } from 'app/_db/dexie'
 import { recordInitialQueuePosition } from 'app/_db/pendingJobs'
@@ -51,10 +52,7 @@ function requestParams(job: CreateImageJob) {
 async function rejectClaim(
   library: string,
   claim: BatchClaim,
-  failure?: {
-    message: string
-    failSiblings: boolean
-  }
+  failure?: SubmissionFailure
 ) {
   const ids = await rejectPendingSubmission(library, claim, failure)
   if (library === db.name)
@@ -112,8 +110,9 @@ async function submitJob(library: string, job: CreateImageJob) {
     result = await createImage(requestParams(claim))
   } catch (error) {
     await rejectClaim(library, claim, {
-      message: 'An unknown error occurred...',
-      failSiblings: true
+      message: unconfirmedSubmission,
+      failSiblings: false,
+      acceptanceUnknown: true
     })
     trackEvent({
       event: 'ERROR',
@@ -143,7 +142,11 @@ async function submitJob(library: string, job: CreateImageJob) {
     status !== 'UNKNOWN_ERROR' &&
     status !== 'QUESTIONABLE_PROMPT_ERROR' &&
     status !== 'INVALID_IMAGE_FROM_API'
-  await rejectClaim(library, claim, { message, failSiblings })
+  await rejectClaim(library, claim, {
+    message,
+    failSiblings: failSiblings && !result.acceptanceUnknown,
+    acceptanceUnknown: result.acceptanceUnknown
+  })
   trackEvent({
     event: 'ERROR',
     action: 'UNABLE_TO_SEND_IMAGE_REQUEST',

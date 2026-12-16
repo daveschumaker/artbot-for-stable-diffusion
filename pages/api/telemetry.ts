@@ -1,4 +1,5 @@
 import { updateImageCount } from 'app/_server-api/counters'
+import { isGenerationId } from 'app/_utils/generationId'
 import type { NextApiRequest, NextApiResponse } from 'next'
 
 // A separate service on the same server stores feedback form messages.
@@ -46,11 +47,7 @@ export default async function handler(
 
   if (data.event === 'IMAGE_RECEIVED_FROM_API') {
     const { generationId } = data
-    if (
-      generationId !== undefined &&
-      (typeof generationId !== 'string' ||
-        !/^[a-zA-Z0-9_-]{1,128}$/.test(generationId))
-    ) {
+    if (generationId !== undefined && !isGenerationId(generationId)) {
       return res.status(400).json({ status: 'invalid generation' })
     }
     const result = await updateImageCount(generationId)

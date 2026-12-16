@@ -7,6 +7,7 @@ import { generationRequest } from './generationRequest'
 import { trackEvent } from './telemetry'
 
 interface CreateImageResponse {
+  acceptanceUnknown?: boolean
   statusCode?: number
   success: boolean
   jobId?: string
@@ -16,6 +17,9 @@ interface CreateImageResponse {
 }
 
 let isPending = false
+
+export const unconfirmedSubmission =
+  'AI Horde may have accepted this request. Retrying could cost extra kudos.'
 
 // Malformed details are one reason to end up logging an error, so building
 // the logged params must not throw again.
@@ -49,12 +53,15 @@ export const createImage = async (
   }
 
   isPending = true
+  let submitting = false
 
   try {
     const imageParams = new ImageParamsForApi(imageDetails)
+    const body = JSON.stringify(imageParams)
+    submitting = true
     const { status: statusCode, data } = await generationRequest('async', {
       method: 'POST',
-      body: JSON.stringify(imageParams),
+      body,
       headers: { apikey }
     })
     const { id, message = '', kudos }: GenerateResponse = data
@@ -177,10 +184,12 @@ export const createImage = async (
     }
 
     if (!id) {
+      const acceptanceUnknown = statusCode < 400 || statusCode >= 500
       return {
         statusCode,
         success: false,
-        message,
+        acceptanceUnknown,
+        message: acceptanceUnknown ? unconfirmedSubmission : message,
         status: 'MISSING_JOB_ID'
       }
     }
@@ -194,6 +203,7 @@ export const createImage = async (
     if (err.name === 'TimeoutError') {
       return {
         success: false,
+        acceptanceUnknown: true,
         status: 'UNKNOWN_ERROR',
         message:
           'AI Horde may have accepted this request before it timed out. Retrying could cost extra kudos.'
@@ -233,7 +243,10 @@ export const createImage = async (
     return {
       success: false,
       status: 'UNKNOWN_ERROR',
-      message: 'Unable to create image. Please try again soon.'
+      acceptanceUnknown: submitting,
+      message: submitting
+        ? unconfirmedSubmission
+        : 'Unable to create image. Please try again soon.'
     }
   } finally {
     isPending = false

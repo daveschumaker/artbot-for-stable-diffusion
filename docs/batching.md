@@ -101,6 +101,8 @@ batch counts the images that were actually saved.
 
 ArtBot delivers the generation ID to its telemetry route after commit and on
 startup. Failed deliveries back off up to one minute and resume on reconnect.
+Malformed IDs and explicit invalid-generation responses skip only that receipt
+so later images can still be counted.
 The server sends the status service an `image_saved` event keyed by the SHA-256
 digest of the generation ID. The service must record each key and increment
 the count atomically, so repeated deliveries from a reload or another tab
@@ -149,13 +151,17 @@ waiting images.
 6. A 404 before anything is saved fails the request after a minute. After
    some images are saved, the rest are reported as not returned.
 7. Cancelling during submission records the intent until the Horde returns its
-   request ID. Checking a stalled batch polls that ID. Only failed requests
-   offer Retry. If DELETE fails, the queue retains the cancellation and retries
+   request ID. If the response is lost, Pending keeps an error warning that
+   the Horde may have accepted the request. Checking a stalled single or batch
+   polls its existing ID. Only failed requests offer Retry. Each retry gets a
+   fresh temporary ID so an older tab cannot remove the replacement request.
+   If DELETE fails, the queue retains the cancellation and retries
    after 5 seconds, doubling the interval up to one minute. After a confirmed
    cancellation, ArtBot stores the returned image URLs on the pending row and
    resumes saving them after reload or storage recovery. A library-scoped
    local storage receipt bridges an interrupted IndexedDB write. If neither
    copy survives and the Horde returns 404, Pending shows the unresolved result.
+   A URL returned by DELETE can recover a previously timed-out download.
    Unavailable final download URLs back off from five seconds to one minute.
    Cancelling that row
    again offers to discard the remaining images. Clearing pending jobs starts

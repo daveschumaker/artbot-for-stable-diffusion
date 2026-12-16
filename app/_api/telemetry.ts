@@ -1,6 +1,7 @@
 import { basePath } from 'BASE_PATH'
 import AppSettings from 'app/_data-models/AppSettings'
 import { logToConsole } from 'app/_utils/debugTools'
+import { isGenerationId } from 'app/_utils/generationId'
 
 declare global {
   interface Window {
@@ -48,11 +49,7 @@ export const trackEvent = async (obj: any = {}) => {
 // identifier or image content goes to the counter.
 export async function sendImageCount(generationId: string) {
   // Ignore malformed imported receipts. Never fall back to an unkeyed POST.
-  if (
-    typeof generationId !== 'string' ||
-    !/^[a-zA-Z0-9_-]{1,128}$/.test(generationId)
-  )
-    return
+  if (!isGenerationId(generationId)) return
   const res = await fetch(`${basePath}/api/telemetry`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -60,6 +57,10 @@ export async function sendImageCount(generationId: string) {
     keepalive: true,
     signal: AbortSignal.timeout(12000)
   })
+  // A server with stricter validation can reject one receipt permanently.
+  // Only skip that explicit response. Other failures still need redelivery.
+  if (res.status === 400 && (await res.json()).status === 'invalid generation')
+    return
   if (!res.ok) throw new Error('Image counter unavailable')
   const { status } = await res.json()
   if (status !== 'ok' && status !== 'disabled')

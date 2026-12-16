@@ -7,7 +7,7 @@ import { Button } from 'app/_components/Button'
 import Panel from 'app/_components/Panel'
 import { trackEvent, trackGaEvent } from 'app/_api/telemetry'
 import { JobStatus } from '_types'
-import { cancelPendingJob, retryBatchJob } from 'app/_utils/batchJobs'
+import { cancelPendingJob, retryPendingJob } from 'app/_utils/batchJobs'
 import {
   batchProgress,
   jobRecoveryLabel,
@@ -21,10 +21,6 @@ import { MODEL_LIMITED_BY_WORKERS, RATE_IMAGE_CUTOFF_SEC } from '_constants'
 import DisplayRawData from 'app/_components/DisplayRawData'
 import { getImageDetails } from 'app/_utils/db'
 import { copyEditPrompt } from 'app/_controllers/imageDetailsCommon'
-import {
-  deletePendingJob,
-  updatePendingJobV2
-} from 'app/_controllers/pendingJobsCache'
 import styles from './pendingItem.module.css'
 import clsx from 'clsx'
 import ImageThumbnail from './ImageThumbnail'
@@ -74,20 +70,12 @@ const PendingItem = memo(
 
     const handleEditClick = async () => {
       savePrompt({ ...jobDetails })
-      deletePendingJob(jobId)
+      await cancelPendingJob(jobDetails)
       router.push(`/create?edit=true`)
     }
 
     const handleRetryJob = async () => {
-      if (isBatchRequest(jobDetails)) return retryBatchJob(jobDetails)
-      if (serverHasJob) {
-        deletePendingJob(jobId)
-      }
-
-      updatePendingJobV2(
-        Object.assign({}, jobDetails, { jobStatus: JobStatus.Waiting })
-      )
-
+      await retryPendingJob(jobDetails)
       window.scrollTo(0, 0)
     }
 
@@ -136,9 +124,9 @@ const PendingItem = memo(
     const minJobWaitTime =
       4 * jobDetails.initWaitTime < 60 ? 60 : 4 * jobDetails.initWaitTime
     const jobStalled =
+      serverHasJob &&
       !recoveryLabel &&
       elapsedTimeSec > minJobWaitTime &&
-      !jobDone &&
       remainingTime < 3
 
     const currentTimestamp = Date.now() / 1000
@@ -163,7 +151,9 @@ const PendingItem = memo(
               type="button"
               aria-label="Remove from queue"
               className={styles.CloseButton}
-              onClick={() => handleCloseClick(jobId)}
+              onClick={
+                jobDone ? () => handleCloseClick(jobId) : handleDeleteJob
+              }
             >
               <IconX width={28} color="white" />
             </button>
@@ -264,7 +254,7 @@ const PendingItem = memo(
               request.{' '}
               {isBatchRequest(jobDetails)
                 ? 'ArtBot will keep checking this batch for finished images.'
-                : 'You can automatically cancel and retry this request or continue to wait.'}
+                : 'ArtBot will keep checking this request for the finished image.'}
             </div>
           ) : null}
           <div className={styles.InfoDetails}>
@@ -376,13 +366,9 @@ const PendingItem = memo(
                   {jobDetails.jobStatus === JobStatus.Error && (
                     <Button onClick={handleEditClick}>Edit</Button>
                   )}
-                  {jobDetails.jobStatus === JobStatus.Error ||
-                  (!isBatchRequest(jobDetails) &&
-                    jobDetails.jobStatus === JobStatus.Requested) ||
-                  (jobStalled &&
-                    (!isBatchRequest(jobDetails) || serverHasJob)) ? (
+                  {jobDetails.jobStatus === JobStatus.Error || jobStalled ? (
                     <Button onClick={handleRetryJob}>
-                      {isBatchRequest(jobDetails) && serverHasJob
+                      {serverHasJob
                         ? 'Check status'
                         : isBatchRequest(jobDetails)
                           ? 'Request again'
