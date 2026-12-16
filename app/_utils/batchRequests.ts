@@ -34,9 +34,9 @@ export const jobRecoveryLabel = (
 ) => {
   if (job.jobStatus === JobStatus.Error || job.jobStatus === JobStatus.Done)
     return
+  if (job.batchCancelRequested) return 'Cancelling…'
   if (isBatchRequest(job)) {
     if (job.batchCancelStatus) return 'Saving finished images…'
-    if (job.batchCancelRequested) return 'Cancelling…'
     if (!job.batchFirstFailures || !Object.keys(job.batchFirstFailures).length)
       return
   } else if (!job.singleDownloadRetry) return

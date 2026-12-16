@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 import { JobStatus } from '_types'
 import styles from './pendingPanel.module.css'
-import { getPendingJobDetails } from 'app/_db/pendingJobs'
+import { getPendingJobById, matchesPendingRequest } from 'app/_db/pendingJobs'
 import {
   deleteCompletedImage,
   deleteImageFromDexie,
@@ -88,6 +88,7 @@ const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
               import('../ImageModal'),
               getImageDetails(imageJob.jobId)
             ])
+            if (!imageDetails) return
             setImageDetailsModalOpen(true)
 
             NiceModal.show(ImageModal, {
@@ -100,13 +101,18 @@ const PendingPanelImageCard = React.memo(({ imageJob }: { imageJob: any }) => {
           } else {
             const [
               { default: AwesomeModalWrapper },
-              { default: PendingImageModal },
-              imageDetails
+              { default: PendingImageModal }
             ] = await Promise.all([
               import('../AwesomeModal'),
-              import('./PendingImageModal'),
-              getPendingJobDetails(imageJob.jobId)
+              import('./PendingImageModal')
             ])
+            const imageDetails = await getPendingJobById(imageJob.id)
+            if (
+              !imageDetails ||
+              imageDetails.jobStatus === JobStatus.Done ||
+              !matchesPendingRequest(imageJob, imageDetails)
+            )
+              return
 
             NiceModal.show(AwesomeModalWrapper, {
               children: <PendingImageModal imageDetails={imageDetails} />,

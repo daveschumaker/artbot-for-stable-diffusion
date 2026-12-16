@@ -1,5 +1,6 @@
 import { JobStatus } from '_types'
 import AppSettings from 'app/_data-models/AppSettings'
+import { uuidv4 } from 'app/_utils/appUtils'
 import {
   batchAcknowledgements,
   forgetAcknowledgement,
@@ -18,6 +19,7 @@ import {
 } from './completedImages'
 import { db } from './dexie'
 import { queueImageCount } from './imageCounts'
+import { matchesPendingRequest } from './pendingJobs'
 
 // Single requests also use the claim and recovery path. Only jobs with
 // batchSize use the batch-specific polling and result transactions.
@@ -51,6 +53,11 @@ export const claimPendingJobForSubmission = async (id: number, jobId: string) =>
 
 const acknowledgedRow = (row: PendingBatch, jobId: string) => ({
   ...row,
+  // As with a detached claim, a cancelled single needs durable DELETE
+  // handling when its POST finally returns an ID.
+  ...(row.batchSize || row.batchCancelRequested
+    ? { batchSubmissionId: row.jobId, batchSize: row.batchSize ?? 1 }
+    : {}),
   jobId,
   timestamp: Date.now(),
   batchKudosTotal: undefined,
@@ -146,11 +153,17 @@ export const recoverBatchSubmissions = async (
   return { expired, recovered: committed.map(({ row }) => row) }
 }
 
+export interface SubmissionFailure {
+  message: string
+  failSiblings: boolean
+  acceptanceUnknown?: boolean
+}
+
 /** Only the submitting claim may reject itself or its waiting siblings. */
 export const rejectPendingSubmission = async (
   library: string,
   claim: BatchClaim,
-  failure?: { message: string; failSiblings: boolean }
+  failure?: SubmissionFailure
 ) => {
   if (db.name !== library) return []
   return db.transaction('rw', db.pending, async () => {
@@ -162,7 +175,8 @@ export const rejectPendingSubmission = async (
     )
       return []
     const affected = [claim.id]
-    if (row.batchCancelRequested) await db.pending.delete(row.id)
+    if (row.batchCancelRequested && !failure?.acceptanceUnknown)
+      await db.pending.delete(row.id)
     else if (!failure)
       await db.pending.update(row.id, { jobStatus: JobStatus.Waiting })
     else
@@ -196,15 +210,16 @@ export const rejectPendingSubmission = async (
 // Waiting cancellation and POST acknowledgement must observe the same stored row
 // as the tab which claimed it, even when another tab still shows a temporary ID.
 export const prepareBatchCancellation = (
-  id: number,
-  queuedRequestId?: string
+  snapshot: PendingBatch,
+  queuedOnly: boolean
 ) =>
   db.transaction('rw', db.pending, async () => {
+    const { id } = snapshot
     const row = await db.pending.get(id)
-    if (!row) return
+    if (!row || !matchesPendingRequest(snapshot, row)) return
     if (
-      queuedRequestId !== undefined &&
-      (row.jobId !== queuedRequestId || row.jobStatus !== JobStatus.Queued)
+      queuedOnly &&
+      (row.jobId !== snapshot.jobId || row.jobStatus !== JobStatus.Queued)
     )
       return
     if (
@@ -221,7 +236,7 @@ export const prepareBatchCancellation = (
     return row
   })
 
-export const retryFailedBatch = (id: number, jobId: string) =>
+export const retryFailedJob = (id: number, jobId: string) =>
   db.transaction('rw', db.pending, async () => {
     const row = await db.pending.get(id)
     if (
@@ -230,6 +245,9 @@ export const retryFailedBatch = (id: number, jobId: string) =>
       !row.batchCancelStatus
     ) {
       await db.pending.update(id, {
+        jobId: uuidv4(),
+        requestedAt: undefined,
+        batchSubmissionId: undefined,
         jobStatus: JobStatus.Waiting,
         errorMessage: undefined,
         batchKudosTotal: undefined,

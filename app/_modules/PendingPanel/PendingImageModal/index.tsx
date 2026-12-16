@@ -15,13 +15,7 @@ import Linker from 'app/_components/Linker'
 import clsx from 'clsx'
 import styles from './pendingImageModal.module.css'
 import { Button } from 'app/_components/Button'
-import { cancelPendingJob, retryBatchJob } from 'app/_utils/batchJobs'
-import { isBatchRequest } from 'app/_utils/batchRequests'
-import {
-  getPendingJob,
-  updatePendingJobV2
-} from 'app/_controllers/pendingJobsCache'
-import { useState } from 'react'
+import { cancelPendingJob, retryPendingJob } from 'app/_utils/batchJobs'
 
 const showDiscordBlurb = (errorMessage: string) => {
   if (
@@ -44,14 +38,11 @@ export default function PendingImageModal({
   handleClose?: () => any
   imageDetails: any
 }) {
-  const [pendingJob] = useState<any>(getPendingJob(imageDetails.jobId))
+  if (!imageDetails) return null
+  const pendingJob = imageDetails
 
   const handleRetryJob = async () => {
-    if (isBatchRequest(imageDetails)) await retryBatchJob(imageDetails)
-    else
-      updatePendingJobV2(
-        Object.assign({}, imageDetails, { jobStatus: JobStatus.Waiting })
-      )
+    await retryPendingJob(imageDetails)
     handleClose()
   }
 
